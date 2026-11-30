@@ -1,0 +1,12 @@
+{
+  "pages": 274,
+  "pairs": 37401,
+  "model": "bge-m3:latest",
+  "digest": "7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab",
+  "dimensions": 1024,
+  "cacheKey": "adf4e7e46516fcf7aa6143376dd7fae0858220fd0550cb447f9eee6f0fa683fc",
+  "threshold": 0.83,
+  "groups": 31,
+  "above": 76,
+  "cosineOnlyThreshold": 0.89
+}

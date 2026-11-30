@@ -75,7 +75,7 @@ describe("output-language CLI integration (#37)", () => {
     expectCLIExit(result, 0);
 
     const allSystemPrompts = collectSystemPrompts(handle);
-    expect(allSystemPrompts).toContain("Write the output in Spanish.");
+    expect(allSystemPrompts).toContain("请使用 Spanish 撰写页面。");
   }, 30_000);
 
   it("LLMWIKI_OUTPUT_LANG env var has the same effect as --lang", async () => {
@@ -90,7 +90,7 @@ describe("output-language CLI integration (#37)", () => {
     expectCLIExit(result, 0);
 
     const allSystemPrompts = collectSystemPrompts(handle);
-    expect(allSystemPrompts).toContain("Write the output in Japanese.");
+    expect(allSystemPrompts).toContain("请使用 Japanese 撰写页面。");
   }, 30_000);
 
   it("compile without --lang leaves the directive out of the system prompt", async () => {

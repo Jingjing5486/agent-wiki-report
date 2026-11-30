@@ -1,0 +1,37 @@
+split	relation	left	right	rationale
+calibration	merge	美团2024年度业绩	美团2024年度财务业绩	同一公司同一年度业绩
+calibration	merge	新业务分部	美团新业务分部	同一美团年报分部的概述与数据
+calibration	merge	阿里巴巴合伙制度	阿里巴巴合夥人制度	同一公司制度的标题变体
+calibration	merge	以股份为基础的支付	美团以股份为基础的支付	同一年度股份支付披露，金额口径应保留
+calibration	merge	美團股份回購與註銷	美團股份回購與註銷（2024年）	同年度同次回购汇总
+calibration	merge	阿里巴巴业务分部架构	阿里巴巴集團業務分部架構	同一集团的分部架构
+calibration	parallel	腾讯2024年第四季度业绩	腾讯2025年第二季度业绩	公司相同但报告期不同
+calibration	parallel	腾讯每股盈利	美團每股盈利	同一指标不同公司
+calibration	parallel	新业务分部	核心本地商业分部	同公司不同业务分部
+calibration	parallel	腾讯 2024 年度股息提议	腾讯 2024 年股份回购与注销	同年度不同股东回报方式
+calibration	parallel	腾讯营销服务业务	腾讯增值服务业务	同一公司平行业务分部
+calibration	parallel	佣金收入	配送服务收入	同公司不同收入项目
+calibration	hierarchy	金融资产分类与计量	腾讯金融资产分类与计量	用户指定的通用标题与公司特例；摘要实际指向美团，均应分开
+calibration	hierarchy	腾讯业务分部	腾讯增值服务业务	分部总览与具体分部
+calibration	hierarchy	美团2024年环境、社会及管治报告	美团2024年雇佣管理绩效指标	年度ESG与其中雇佣指标
+calibration	hierarchy	分布式光伏发电开发建设管理办法	分布式光伏备案管理原则	管理办法与备案规则
+calibration	hierarchy	阿里巴巴股份回购与股息	阿里巴巴股份回购	股东回报概览与回购子题
+calibration	hierarchy	阿里巴巴业务分部架构	淘天集团	集团业务组合与单个分部
+holdout	merge	腾讯2025年第二季度及中期业绩	腾讯控股2025年第二季度及中期业绩	同一公告的互补分段
+holdout	merge	美团2024年度优先票据发行	美團2024年優先票據發行	同一美团发行事件
+holdout	merge	美国《外国公司问责法》退市风险	《外國公司問責法》退市風險	同一公司面对同一退市机制
+holdout	merge	2024年5月可转换优先票据	阿里巴巴2024年可转换优先票据	同一发行的条款与会计处理
+holdout	merge	腾讯 2024 第四季度及全年业绩演示	腾讯控股2024年第四季度及全年业绩	同一演示不同分段
+holdout	merge	核心本地商业分部	美团核心本地商业分部	同一美团年报分部
+holdout	parallel	腾讯 2024 年资本开支与自由现金流	腾讯资本开支与自由现金流	分别为2024年度和2025年二季度
+holdout	parallel	适度宽松的货币政策	更加积极的财政政策	同期两类宏观政策
+holdout	parallel	分布式光伏绿证核发	分布式光伏上网模式	同一政策下两个并列主题
+holdout	parallel	腾讯股权激励计划	阿里巴巴2024年股权激励计划	不同公司激励计划
+holdout	parallel	阿里巴巴2025财年经营活动现金流	美团2024年度经营所得现金	不同公司与报告期
+holdout	parallel	阿里巴巴股份回购计划	腾讯控股回购授权	不同公司授权方案
+holdout	hierarchy	阿里国际数字商业集团(AIDC)	阿里国际数字商业集团经调整EBITA亏损扩大	业务分部与其单项业绩指标
+holdout	hierarchy	美团2024年度财务业绩	美团2024年度经营所得现金	年度业绩与单项现金流指标
+holdout	hierarchy	腾讯游戏业务	三角洲行动	游戏业务与单一产品
+holdout	hierarchy	2025年政府工作报告	2025年经济社会发展预期目标	报告与其中目标
+holdout	hierarchy	腾讯控股股份回购披露	腾讯控股2025年12月4日单日回购	回购披露与单日事件
+holdout	hierarchy	阿里巴巴重要会计政策	客戶管理服務收入確認政策	会计政策与单项收入政策

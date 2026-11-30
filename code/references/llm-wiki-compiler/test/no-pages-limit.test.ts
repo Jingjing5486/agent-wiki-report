@@ -17,7 +17,7 @@ describe("no-pages-limit selection", () => {
   it.each([undefined, false])("preserves the legacy guidance when the option is %s", enabled => {
     withRunNoPagesLimit(enabled, () => {
       expect(buildExtractionPrompt("source", "")).toContain("请识别 3–8 个值得记录为 Wiki 页面、彼此独立且有意义的主题。");
-      expect(buildPagePrompt("Topic", "source", "", "")).toContain("If a paragraph is your inference");
+      expect(buildPagePrompt("Topic", "source", "", "")).toContain("若整段属于你根据材料作出的推断");
       expect(activePromptModifiers()).toEqual({});
     });
   });
@@ -25,12 +25,12 @@ describe("no-pages-limit selection", () => {
   it("removes the requested range and constrains page expansion only when selected", () => {
     withRunNoPagesLimit(true, () => {
       const extraction = buildExtractionPrompt("source", "");
-      expect(extraction).not.toContain("3-8");
-      expect(extraction).toContain("Return an empty concepts array");
+      expect(extraction).not.toContain("3–8");
+      expect(extraction).toContain("返回空的 concepts 数组");
       const page = buildPagePrompt("Topic", "source", "", "");
-      expect(page).toContain("A brief source may warrant a brief page");
-      expect(page).toContain("Omit claims that the source material does not support");
-      expect(page).not.toContain("If a paragraph is your inference");
+      expect(page).toContain("材料简短时，页面也可以简短");
+      expect(page).toContain("省略来源材料无法支持的论断");
+      expect(page).not.toContain("若整段属于你根据材料作出的推断");
       expect(activePromptModifiers()).toEqual({ pagesLimit: "off" });
     });
   });

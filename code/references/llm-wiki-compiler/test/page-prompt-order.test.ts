@@ -47,8 +47,8 @@ describe("buildPagePrompt ordering", () => {
 
   it("still names the concept and omits empty per-page sections", () => {
     const prompt = buildPagePrompt("Alpha Concept", SOURCE, "", "");
-    expect(prompt).toContain('Concept to write about: "Alpha Concept".');
-    expect(prompt).not.toContain("Existing page to update:");
-    expect(prompt).not.toContain("Related wiki pages for cross-referencing:");
+    expect(prompt).toContain('目标概念："Alpha Concept"。');
+    expect(prompt).not.toContain("待更新的已有页面：");
+    expect(prompt).not.toContain("供交叉引用的相关页面：");
   });
 });

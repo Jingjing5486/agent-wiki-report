@@ -31,6 +31,7 @@ import { slugify } from "../utils/markdown.js";
 import { releaseLock } from "../utils/lock.js";
 import { acquireMutationLock } from "../operation-bundles/lock-gate.js";
 import { parseConcepts } from "./prompts.js";
+import { withConceptMergePlan } from "./concept-merge-plan.js";
 import { withRunNoPagesLimit, withRunSystemPolicy } from "./prompt-modifiers.js";
 import {
   freezeFailedExtractions,
@@ -195,7 +196,8 @@ export async function compileAndReportWith(
     // the modifier digest it contributes is visible to the invalidation check
     // rather than only to the prompt builders further down.
     return await withRunSystemPolicy(options.systemPolicy, () =>
-      withRunNoPagesLimit(options.noPagesLimit, () => runCompilePipeline(steps, root, options)),
+      withRunNoPagesLimit(options.noPagesLimit, () =>
+        withConceptMergePlan(options.conceptMergePlan, () => runCompilePipeline(steps, root, options))),
     );
   } finally {
     await steps.release(root);

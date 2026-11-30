@@ -147,16 +147,13 @@ describe("the policy in the prompt", () => {
 
   it("is introduced as additive, not as a replacement", async () => {
     const prompt = await under(POLICY, () => buildPagePrompt("C", "src", "", ""));
-    expect(prompt).toContain("in addition to every built-in instruction above");
-    expect(prompt).toContain("Draw facts only from the provided source material.");
+    expect(prompt).toContain("在遵守以上所有内置规则的基础上");
+    expect(prompt).toContain("事实陈述必须有来源材料支持。");
   });
 });
 
 describe("PROMPT_VERSION", () => {
-  // The constant names the prompt IMPLEMENTATION, so a page prompt that offers
-  // link targets is a new generation. Pinned because nothing else in the repo
-  // asserts its value, and a silent revert would mislabel every page after it.
-  it("is v7, the generation with opt-in extraction without a page quota", () => {
-    expect(PROMPT_VERSION).toBe("v7");
+  it("identifies the Chinese concept-page instructions as v9", () => {
+    expect(PROMPT_VERSION).toBe("v9");
   });
 });

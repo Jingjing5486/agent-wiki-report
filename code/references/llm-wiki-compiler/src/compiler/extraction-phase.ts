@@ -27,6 +27,7 @@ import {
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import { SOURCES_DIR } from "../utils/constants.js";
+import { canonicalizeConcepts } from "./concept-merge-plan.js";
 import pLimit from "p-limit";
 import { reusableExtraction } from "./extraction-snapshot.js";
 import type {
@@ -141,7 +142,8 @@ async function extractForSource(
   const chars = sourceContent.length;
   verbose(`source ${sourceFile}: ${lines} lines, ${chars} chars`);
   const existingIndex = await access.readExtractionIndex();
-  const concepts = await extractConcepts(sourceContent, existingIndex);
+  const extracted = await extractConcepts(sourceContent, existingIndex);
+  const concepts = canonicalizeConcepts(sourceFile, extracted);
 
   if (concepts && concepts.length > 0) {
     const names = concepts.map((c) => c.concept).join(", ");

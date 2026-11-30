@@ -1,0 +1,37 @@
+split	relation	left	right	cosine	scope	grouped
+calibration	merge	美团2024年度业绩	美团2024年度财务业绩	0.948334		True
+calibration	merge	新业务分部	美团新业务分部	0.834542		True
+calibration	merge	阿里巴巴合伙制度	阿里巴巴合夥人制度	0.725520		False
+calibration	merge	以股份为基础的支付	美团以股份为基础的支付	0.905161		True
+calibration	merge	美團股份回購與註銷	美團股份回購與註銷（2024年）	0.899635		True
+calibration	merge	阿里巴巴业务分部架构	阿里巴巴集團業務分部架構	0.852676		True
+calibration	parallel	腾讯2024年第四季度业绩	腾讯2025年第二季度业绩	0.886355	报告期不同	False
+calibration	parallel	腾讯每股盈利	美團每股盈利	0.696441	公司不同	False
+calibration	parallel	新业务分部	核心本地商业分部	0.825130		False
+calibration	parallel	腾讯 2024 年度股息提议	腾讯 2024 年股份回购与注销	0.765765		False
+calibration	parallel	腾讯营销服务业务	腾讯增值服务业务	0.803853		False
+calibration	parallel	佣金收入	配送服务收入	0.812840		False
+calibration	hierarchy	金融资产分类与计量	腾讯金融资产分类与计量	0.740236	公司不同	False
+calibration	hierarchy	腾讯业务分部	腾讯增值服务业务	0.737647		False
+calibration	hierarchy	美团2024年环境、社会及管治报告	美团2024年雇佣管理绩效指标	0.626985		False
+calibration	hierarchy	分布式光伏发电开发建设管理办法	分布式光伏备案管理原则	0.773306		False
+calibration	hierarchy	阿里巴巴股份回购与股息	阿里巴巴股份回购	0.873435	标题增加并列主题	False
+calibration	hierarchy	阿里巴巴业务分部架构	淘天集团	0.653503		False
+holdout	merge	腾讯2025年第二季度及中期业绩	腾讯控股2025年第二季度及中期业绩	0.866385		False
+holdout	merge	美团2024年度优先票据发行	美團2024年優先票據發行	0.908941		True
+holdout	merge	美国《外国公司问责法》退市风险	《外國公司問責法》退市風險	0.883396		True
+holdout	merge	2024年5月可转换优先票据	阿里巴巴2024年可转换优先票据	0.914109		True
+holdout	merge	腾讯 2024 第四季度及全年业绩演示	腾讯控股2024年第四季度及全年业绩	0.829434		False
+holdout	merge	核心本地商业分部	美团核心本地商业分部	0.879842		True
+holdout	parallel	腾讯 2024 年资本开支与自由现金流	腾讯资本开支与自由现金流	0.858379	报告期不同	False
+holdout	parallel	适度宽松的货币政策	更加积极的财政政策	0.680732		False
+holdout	parallel	分布式光伏绿证核发	分布式光伏上网模式	0.717136		False
+holdout	parallel	腾讯股权激励计划	阿里巴巴2024年股权激励计划	0.664937	公司不同	False
+holdout	parallel	阿里巴巴2025财年经营活动现金流	美团2024年度经营所得现金	0.631767	公司不同	False
+holdout	parallel	阿里巴巴股份回购计划	腾讯控股回购授权	0.741991	公司不同	False
+holdout	hierarchy	阿里国际数字商业集团(AIDC)	阿里国际数字商业集团经调整EBITA亏损扩大	0.736702		False
+holdout	hierarchy	美团2024年度财务业绩	美团2024年度经营所得现金	0.902401		True
+holdout	hierarchy	腾讯游戏业务	三角洲行动	0.577923		False
+holdout	hierarchy	2025年政府工作报告	2025年经济社会发展预期目标	0.649585		False
+holdout	hierarchy	腾讯控股股份回购披露	腾讯控股2025年12月4日单日回购	0.816133		False
+holdout	hierarchy	阿里巴巴重要会计政策	客戶管理服務收入確認政策	0.644588		False

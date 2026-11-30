@@ -85,7 +85,7 @@ async function makeMultiSourceWorkspace(): Promise<string> {
  */
 function findPageGenerationSystemPrompt(handle: MockClaudeHandle): string | null {
   return findSystemPromptByUserMessage(handle, (u) =>
-    u.includes(`Write the wiki page for "${SHARED_CONCEPT}"`),
+    u.includes(`请为“${SHARED_CONCEPT}”撰写 Wiki 页面`),
   );
 }
 

@@ -15,6 +15,7 @@ import {
 import { asCompileAccess, type CompileAccess, type CompileProject } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
 import { buildPagePrompt } from "./prompts.js";
+import { pageMergeAliases } from "./concept-merge-plan.js";
 import { addObsidianMeta } from "./obsidian.js";
 import { addModelProvenanceMeta, addProvenanceMeta, reportContradictionWarnings } from "./provenance.js";
 import { normalizeCitationsInBody } from "./citation-normalize.js";
@@ -64,7 +65,7 @@ export async function renderMergedPageContent(
   const rawPageBody = await callClaude({
     system,
     messages: [
-      { role: "user", content: `Write the wiki page for "${entry.concept.concept}".` },
+      { role: "user", content: `请为“${entry.concept.concept}”撰写 Wiki 页面。` },
     ],
   });
 
@@ -103,6 +104,8 @@ function buildMergedFrontmatter(
     updatedAt: now,
   };
   addObsidianMeta(frontmatterFields, entry.concept.concept, entry.concept.tags ?? []);
+  const aliases = pageMergeAliases(entry.slug, entry.sourceFiles);
+  if (aliases.length) frontmatterFields.aliases = [...new Set([...(frontmatterFields.aliases as string[]), ...aliases])];
   addProvenanceMeta(frontmatterFields, entry.concept);
   addModelProvenanceMeta(frontmatterFields);
   return buildFrontmatter(frontmatterFields);

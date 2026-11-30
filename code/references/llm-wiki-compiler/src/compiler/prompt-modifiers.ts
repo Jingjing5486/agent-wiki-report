@@ -26,6 +26,7 @@
  * recording it would invalidate pages that are byte-identical under it.
  */
 
+import { conceptMergeDigest } from "./concept-merge-plan.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { getOutputLanguage } from "../utils/output-language.js";
@@ -40,6 +41,8 @@ import type { SourceChange, WikiState } from "../utils/types.js";
  */
 export function activePromptModifiers(): Record<string, string> {
   const modifiers: Record<string, string> = {};
+  const plan = conceptMergeDigest();
+  if (plan) modifiers.conceptMerge = plan;
   const lang = getOutputLanguage();
   if (lang) modifiers.lang = lang;
   if (!sourcesSectionEnabled()) modifiers.sourcesSection = "off";

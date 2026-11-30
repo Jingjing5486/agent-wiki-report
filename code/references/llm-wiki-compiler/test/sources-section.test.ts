@@ -17,7 +17,7 @@ import { buildPagePrompt } from "../src/compiler/prompts.js";
 import { activePromptModifiers, promptModifiersDigest } from "../src/compiler/prompt-modifiers.js";
 
 const ENV_KEY = "LLMWIKI_SOURCES_SECTION";
-const SECTION_REQUEST = "Include a ## Sources section";
+const SECTION_REQUEST = "在文末添加 ## Sources 小节";
 
 afterEach(() => {
   delete process.env[ENV_KEY];
@@ -84,7 +84,7 @@ describe("buildPagePrompt honours the toggle", () => {
     process.env[ENV_KEY] = "off";
     const out = buildPagePrompt("Concept", "src", "", "");
     expect(out).toContain("^[filename.md:START-END]");
-    expect(out).toContain("Draw facts only from the provided source material.");
+    expect(out).toContain("事实陈述必须有来源材料支持。");
   });
 
   it("drops the line rather than blanking it", () => {

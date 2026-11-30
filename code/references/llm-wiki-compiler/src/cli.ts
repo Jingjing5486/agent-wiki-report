@@ -6,6 +6,7 @@
  * Designed for `npx llmwiki` or global install via `npm install -g llm-wiki-compiler`.
  */
 
+import { readFile } from "node:fs/promises";
 import { createRequire } from "module";
 import { Command } from "commander";
 import { ingestCommand } from "@atomicstrata/llmwiki-core/compiler-cli";
@@ -119,6 +120,7 @@ program
 
 addProviderOption(program.command("compile").description("Compile sources/ into an interlinked wiki"))
   .option("--no-pages-limit", "Remove the requested 3–8 concepts per source; allow source-supported results with no pages")
+  .option("--concept-merge-plan <path>", "Apply a JSON semantic merge plan to matching source titles")
   .option("--instructions <path>", "Add UTF-8 project instructions for this compile (max 64 KiB); changing or omitting them recompiles affected pages")
   .option(
     "--review",
@@ -143,6 +145,7 @@ addProviderOption(program.command("compile").description("Compile sources/ into 
     sourcesSection?: boolean;
     pagesLimit?: boolean;
     instructions?: string;
+    conceptMergePlan?: string;
     concurrency?: string;
     verbose?: boolean;
   }) => {
@@ -151,9 +154,10 @@ addProviderOption(program.command("compile").description("Compile sources/ into 
       setVerbose(verboseEnabled(options.verbose));
       applyLanguageOption(options.lang);
       applySourcesSectionOption(options.sourcesSection);
+      const conceptMergePlan = options.conceptMergePlan && await readFile(options.conceptMergePlan, "utf8");
       const systemPolicy = await readInstructions(options.instructions);
       requireCompileProvider();
-      await compileCommand({ review: options.review, concurrency: parseConcurrencyFlag(options.concurrency), systemPolicy,
+      await compileCommand({ review: options.review, concurrency: parseConcurrencyFlag(options.concurrency), systemPolicy, conceptMergePlan,
         noPagesLimit: options.pagesLimit === false });
     } catch (err) {
       console.error(`\x1b[31mError:\x1b[0m ${err instanceof Error ? err.message : err}`);

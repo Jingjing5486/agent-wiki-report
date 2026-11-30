@@ -25,7 +25,7 @@ import { runCLI, expectCLIExit } from "./fixtures/run-cli.js";
 const roots = managedTempRoots();
 afterEach(roots.cleanup);
 const aimock = useAimockLifecycle("page-link-targets");
-const SECTION = "Wiki pages you may link to.";
+const SECTION = "可链接的 Wiki 页面如下。";
 
 /** A merged concept carrying only what buildLinkTargets reads. */
 function concept(title: string, slug = title.toLowerCase().replace(/\s+/g, "-")): MergedConcept {
@@ -122,7 +122,7 @@ describe("compile offers link targets to every page (real CLI)", () => {
     await writePage(cwd, "gamma-topic", "Gamma Topic");
     expectCLIExit(await runCLI(["compile"], cwd, mockClaudeEnv(handle)), 0);
     const prompts = ["Alpha Topic", "Beta Topic"].map((title) =>
-      findSystemPromptByUserMessage(handle, (u) => u.includes(`Write the wiki page for "${title}"`)) ?? "");
+      findSystemPromptByUserMessage(handle, (u) => u.includes(`请为“${title}”撰写 Wiki 页面`)) ?? "");
     const lists = prompts.map((p) => p.slice(p.indexOf(SECTION), p.indexOf("--- SOURCE MATERIAL ---")));
     expect(lists[0]).toContain("- Alpha Topic\n- Beta Topic\n- Gamma Topic");
     expect(lists[1]).toBe(lists[0]);

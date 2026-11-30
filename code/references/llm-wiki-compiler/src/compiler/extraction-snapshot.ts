@@ -7,6 +7,7 @@
  * fully published ownership and share the compile draft's atomic commit.
  * Missing, incompatible, or malformed snapshots fall back to fresh extraction.
  */
+import { conceptMergeDigest } from "./concept-merge-plan.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { slugify } from "../utils/markdown.js";
@@ -38,6 +39,7 @@ function extractionFingerprint(): string {
   return extractionSourceHash(JSON.stringify([
     PROMPT_VERSION, getActiveProviderName(), resolveActiveModelId(),
     buildExtractionPrompt("", ""), CONCEPT_EXTRACTION_TOOL,
+    ...(conceptMergeDigest() ? [conceptMergeDigest()] : []),
   ]));
 }
 

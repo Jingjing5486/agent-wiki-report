@@ -62,18 +62,18 @@ describe("prompt builders honour LLMWIKI_OUTPUT_LANG (#37)", () => {
   it("buildExtractionPrompt includes the directive when set", () => {
     process.env[ENV_KEY] = "Spanish";
     const out = buildExtractionPrompt("source", "");
-    expect(out).toContain("Write the output in Spanish.");
+    expect(out).toContain("请使用 Spanish 输出。");
   });
 
-  it("buildPagePrompt omits the directive by default", () => {
+  it("buildPagePrompt follows the source language by default", () => {
     const out = buildPagePrompt("Concept", "src", "", "");
-    expect(out).not.toContain("Write the output in");
+    expect(out).toContain("请使用来源材料的主要语言撰写页面。");
   });
 
   it("buildPagePrompt includes the directive when set", () => {
     process.env[ENV_KEY] = "Japanese";
     const out = buildPagePrompt("Concept", "src", "", "");
-    expect(out).toContain("Write the output in Japanese.");
+    expect(out).toContain("请使用 Japanese 撰写页面。");
   });
 
   it("buildSeedPagePrompt omits the directive by default", () => {
