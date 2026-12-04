@@ -27,6 +27,8 @@
  */
 
 import path from "path";
+import { recordPageWriteFailure } from "./page-write-failures.js";
+import type { PageWriteFailure } from "./page-write-issues.js";
 import { loadSchemaFrom, type SchemaConfig } from "../schema/index.js";
 import { loadProjectConfigFrom } from "../project/config.js";
 import { reviewPolicyFromConfig } from "../review/config.js";
@@ -62,6 +64,8 @@ export interface PendingSourceState {
 
 /** Everything the review-mode compile reads from, or emits into, a project. */
 export interface CompileAccess {
+  /** Optional host sink for exhausted drafts; never emits a candidate. */
+  recordPageWriteFailure?(failure: PageWriteFailure): Promise<void>;
   /** The resolved schema (defaults when the project declares none). */
   loadSchema(): Promise<SchemaConfig>;
   /** The review policy from project configuration. */
@@ -193,7 +197,8 @@ function diskCompileRecords(root: string): CompileRecords {
  * @returns Access backed by the project's files and legacy candidate store.
  */
 export function diskCompileAccess(root: string): CompileAccess {
-  return localCompileAccess(diskLocalReads(root), diskCompileRecords(root), diskSourceHashText(root));
+  return { ...localCompileAccess(diskLocalReads(root), diskCompileRecords(root), diskSourceHashText(root)),
+    recordPageWriteFailure: failure => recordPageWriteFailure(root, failure) };
 }
 
 /** A project given either as its seam or, for local callers, as a root directory. */

@@ -25,7 +25,7 @@ describe("renderMergedPageContent — citation normalization wired in", () => {
     const root = await makeTempRoot("page-renderer-normalize");
     const combinedContent = makeNumberedContent(source, 100);
 
-    vi.mocked(callClaude).mockResolvedValue("Neural scaling laws.^[81]");
+    vi.mocked(callClaude).mockResolvedValue(JSON.stringify({ pageMarkdown: "Neural scaling laws.^[81]", relatedConcepts: [], factConflicts: [] }));
 
     const result = await renderMergedPageContent(
       root,
@@ -52,7 +52,8 @@ describe("renderMergedPageContent — citation normalization wired in", () => {
     const root = await makeTempRoot("page-renderer-drop");
     const combinedContent = makeNumberedContent(source, 40);
 
-    vi.mocked(callClaude).mockResolvedValue("Claim.^[99]");
+    vi.mocked(callClaude).mockResolvedValueOnce(JSON.stringify({ pageMarkdown: "Claim.^[99]", relatedConcepts: [], factConflicts: [] }))
+      .mockResolvedValue(JSON.stringify({ pageMarkdown: "Claim is supported.^[short.md:1]", relatedConcepts: [], factConflicts: [] }));
 
     const result = await renderMergedPageContent(
       root,
@@ -71,6 +72,6 @@ describe("renderMergedPageContent — citation normalization wired in", () => {
     );
 
     expect(result).not.toContain("^[99]");
-    expect(result).not.toContain("^[");
+    expect(result).toContain("^[short.md:1]");
   });
 });

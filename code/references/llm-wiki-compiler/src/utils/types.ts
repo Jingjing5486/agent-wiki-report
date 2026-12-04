@@ -73,11 +73,19 @@ export interface ProvenanceMetadata {
   promptModifiers?: string[];
 }
 
+/** Original source coordinates, bound to the exact source snapshot. */
+export interface ConceptEvidenceRef {
+  source: string;
+  sourceHash: string;
+  ranges: Array<{ start: number; end: number }>;
+}
+
 /** A single concept extracted from a source by the LLM. */
 export interface ExtractedConcept extends ProvenanceMetadata {
   concept: string;
   summary: string;
   is_new: boolean;
+  evidenceRefs?: ConceptEvidenceRef[];
   tags?: string[];
 }
 
@@ -228,6 +236,8 @@ export interface CompileOptions {
   systemPolicy?: string;
   /** Source-scoped semantic aliases from an explicitly selected JSON plan. */
   conceptMergePlan?: string;
+  semanticMerge?: number;
+  semanticFinance?: boolean;
   /**
    * Refresh semantic embeddings after compilation. Defaults to true.
    * Set to false for a lexical-only build with no embedding-provider calls or
@@ -465,4 +475,10 @@ export interface ClaimCitation {
   raw: string;
   /** One or more source spans contributed by this marker. */
   spans: SourceSpan[];
+  /**
+   * True when the marker used the `inferred:` prefix, meaning the paragraph was
+   * derived from the listed spans rather than directly supported by them. The
+   * spans are still the evidence the inference is based on.
+   */
+  inferred?: boolean;
 }

@@ -33,6 +33,7 @@ export function registerReviewCommands(program: Command): void {
     .command("approve <id>")
     .description("Approve a candidate and promote it into wiki/concepts/")
     .option("--draft-content-hash <hex>", "Required for connector candidates: sha256 printed by review show")
+    .option("--accept-conflicts", "Approve structurally while keeping unresolved fact conflicts open")
     .action(withReviewErrors(reviewApproveCommand));
 
   reviewCommand
@@ -40,6 +41,7 @@ export function registerReviewCommands(program: Command): void {
     .description("Approve a manifest of candidates with one shared finalization")
     .requiredOption("--input <file>", "Versioned JSON approval manifest")
     .option("--json", "Print a single machine-readable result")
+    .option("--accept-conflicts", "Approve structurally while keeping unresolved fact conflicts open")
     .action(reviewApproveBatchCommand);
 
   reviewCommand

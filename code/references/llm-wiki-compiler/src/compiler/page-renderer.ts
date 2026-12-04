@@ -10,15 +10,18 @@
 
 import {
   buildFrontmatter,
+  extractClaimCitations,
   parseFrontmatter,
+  splitProseParagraphs,
 } from "../utils/markdown.js";
 import { asCompileAccess, type CompileAccess, type CompileProject } from "./compile-access.js";
-import { callClaude } from "../utils/llm.js";
-import { buildPagePrompt } from "./prompts.js";
+import { writePageWithFeedback } from "./page-write-retry.js";
+import { conflictSourceInputs, type ComparisonNote, type FactConflict, type RelatedConcept } from "./page-conflicts.js";
+import { buildPagePrompt, normalizeTargets } from "./prompts.js";
+import type { ConceptTarget } from "./link-targets.js";
 import { pageMergeAliases } from "./concept-merge-plan.js";
 import { addObsidianMeta } from "./obsidian.js";
 import { addModelProvenanceMeta, addProvenanceMeta, reportContradictionWarnings } from "./provenance.js";
-import { normalizeCitationsInBody } from "./citation-normalize.js";
 import type { SchemaConfig } from "../schema/index.js";
 import type { ExtractedConcept } from "../utils/types.js";
 
@@ -33,6 +36,8 @@ interface RenderableConcept {
   combinedContent: string;
   rebuild?: boolean;
   linkTargets?: readonly string[];
+  /** Structured concepts list with slugs, titles and one-line summaries. */
+  targets?: readonly ConceptTarget[];
 }
 
 /**
@@ -54,29 +59,37 @@ export async function renderMergedPageContent(
   );
   const relatedPages = await loadRelatedPages(access, entry.slug);
 
+  const targets = entry.targets ?? normalizeTargets(entry.linkTargets ?? []);
   const system = buildPagePrompt(
     entry.concept.concept,
     entry.combinedContent,
     entry.rebuild ? "" : existingPage,
     relatedPages,
-    entry.linkTargets,
+    targets,
+    { targetSlug: entry.slug, contradictedBy: entry.concept.contradictedBy },
   );
 
-  const rawPageBody = await callClaude({
+  const result = await writePageWithFeedback({
     system,
-    messages: [
-      { role: "user", content: `请为“${entry.concept.concept}”撰写 Wiki 页面。` },
-    ],
+    slug: entry.slug, title: entry.concept.concept,
+    sources: conflictSourceInputs(entry.combinedContent, entry.rebuild ? "" : existingPage),
+    sourceFiles: entry.sourceFiles, combinedContent: entry.combinedContent, rebuild: entry.rebuild === true,
+    allowedSlugs: new Set(targets.map((target) => target.slug)),
+    targetSlug: entry.slug,
+    recordFailure: access.recordPageWriteFailure?.bind(access),
   });
-
-  const pageBody = normalizeCitationsInBody(
-    rawPageBody,
+  const pageBody = appendCompilerSections(
+    stripCompilerSections(result.pageMarkdown),
+    result.relatedConcepts,
+    targets,
     entry.sourceFiles,
-    entry.combinedContent,
-    entry.rebuild === true,
   );
 
-  const frontmatter = buildMergedFrontmatter(entry, existingPage, schema);
+  const frontmatter = buildMergedFrontmatter(
+    entry, existingPage, schema, result.factConflicts,
+    result.relatedConcepts.map((related) => related.slug),
+    result.comparisonNotes,
+  );
   reportContradictionWarnings(entry.concept.concept, entry.concept);
   return `${frontmatter}\n\n${pageBody}\n`;
 }
@@ -89,6 +102,9 @@ function buildMergedFrontmatter(
   entry: RenderableConcept,
   existingPage: string,
   schema: SchemaConfig,
+  factConflicts: FactConflict[],
+  relatedSlugs: string[],
+  comparisonNotes: ComparisonNote[],
 ): string {
   const now = new Date().toISOString();
   const existing = existingPage ? parseFrontmatter(existingPage) : null;
@@ -107,8 +123,50 @@ function buildMergedFrontmatter(
   const aliases = pageMergeAliases(entry.slug, entry.sourceFiles);
   if (aliases.length) frontmatterFields.aliases = [...new Set([...(frontmatterFields.aliases as string[]), ...aliases])];
   addProvenanceMeta(frontmatterFields, entry.concept);
+  if (entry.concept.evidenceRefs?.length) frontmatterFields.evidenceRefs = entry.concept.evidenceRefs;
+  if (factConflicts.length) {
+    frontmatterFields.factConflicts = factConflicts;
+    frontmatterFields.conflictStatus = "open";
+  }
+  if (comparisonNotes.length) frontmatterFields.comparisonNotes = comparisonNotes;
+  if (relatedSlugs.length) frontmatterFields.relatedConcepts = relatedSlugs;
   addModelProvenanceMeta(frontmatterFields);
   return buildFrontmatter(frontmatterFields);
+}
+
+/** Drop any model-written compiler sections so the deterministic versions are the only ones. */
+function stripCompilerSections(body: string): string {
+  return body.replace(/\n##\s*(相关概念|来源|Sources)\s*\n[\s\S]*$/iu, "").trimEnd();
+}
+
+/** Source files actually cited in the body, in first-use order. */
+function citedSourceFiles(body: string): string[] {
+  const files = new Set<string>();
+  for (const paragraph of splitProseParagraphs(body)) {
+    for (const citation of extractClaimCitations(paragraph)) {
+      for (const span of citation.spans) files.add(span.file);
+    }
+  }
+  return [...files];
+}
+
+/** Render the two sections the compiler owns, so the model cannot disagree with its fields. */
+function appendCompilerSections(
+  body: string,
+  related: readonly RelatedConcept[],
+  targets: readonly ConceptTarget[],
+  sourceFiles: readonly string[],
+): string {
+  const titleBySlug = new Map(targets.map((target) => [target.slug, target.title]));
+  const parts = [body.trimEnd()];
+  if (related.length) {
+    parts.push("", "## 相关概念", "", ...related.map((item) =>
+      `- [[${item.slug}|${titleBySlug.get(item.slug) ?? item.slug}]]`));
+  }
+  const cited = citedSourceFiles(body);
+  const files = cited.length ? cited : [...sourceFiles];
+  if (files.length) parts.push("", "## 来源", "", ...files.map((file) => `- ${file}`));
+  return parts.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
 }
 
 /**

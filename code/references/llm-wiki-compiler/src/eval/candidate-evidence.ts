@@ -80,27 +80,105 @@ async function inspectSpan(
   return { evidence, reason: excerptReason(evidence, text) };
 }
 
-/** Extract every prose observation, retaining unjudgeable cases in the report. */
+/** A table/list source note is metadata, not a claim. */
+function isSourceNote(text: string): boolean {
+  return /^(来源|资料来源|Source)\s*[:：]/iu.test(text.trim());
+}
+
+/** A short "如下：" lead-in belongs to the following list/table, not a claim. */
+function isLeadInOnly(text: string): boolean {
+  const trimmed = text.trim();
+  return /[：:][\s\u200b]*$/u.test(trimmed) && trimmed.length <= 80 && !/[。！？]/u.test(trimmed);
+}
+
+/** True when the text carries an actual statement worth judging. */
+function isSubstantive(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text) && !isSourceNote(text) && !isLeadInOnly(text);
+}
+
+/** Inspect all spans of one citation marker; any broken span blocks the claim. */
+async function inspectSpans(
+  hashes: Record<string, string>, spans: SourceSpan[], read: ReturnType<typeof currentEvidenceReader>,
+): Promise<{ evidence: CandidateEvidence[]; reason?: string }> {
+  const evidence: CandidateEvidence[] = [];
+  let reason: string | undefined;
+  for (const span of spans) {
+    const inspected = await inspectSpan(hashes, span, read);
+    evidence.push(inspected.evidence);
+    reason ??= inspected.reason;
+  }
+  return { evidence, reason: reason ?? (evidence.length ? undefined : "Citation marker has no usable span.") };
+}
+
+/**
+ * Extract every prose claim group, retaining unjudgeable cases in the report.
+ *
+ * One citation marker (`^[a.md:1-2, b.md:3-4]`) is one claim: the text before
+ * the marker and every span inside it are judged together. Multiple markers in
+ * a paragraph are separate claims. Source notes and table/list lead-ins are
+ * skipped because they are not claims.
+ */
 export async function candidateAssessments(
   snapshot: { body: string; hashes: Record<string, string> }, reference: CandidateReference, read: ReturnType<typeof currentEvidenceReader>,
 ): Promise<{ assessments: CandidateAssessment[]; prose: number; cited: number }> {
-  const paragraphs = splitProseParagraphs(parseFrontmatter(snapshot.body).body);
+  const { meta, body } = parseFrontmatter(snapshot.body);
+  if (Array.isArray(meta.factConflicts) && meta.factConflicts.length > 0) {
+    // A conflict is a content-review state, not "no prose". Keep one explicit
+    // assessment so the page remains visible in the review queue and is never
+    // silently scored or reported as prose-less.
+    return { assessments: [{
+      candidate: reference, paragraph: 0,
+      claimText: "（页面存在未解决的事实冲突，未进行引用判定）",
+      id: evaluationHash(JSON.stringify([reference, "conflict", meta.factConflicts])),
+      status: "conflict", kind: "conflict",
+      reason: "Unresolved fact conflict; not scored. Review and resolve or explicitly accept it.",
+    }], prose: 0, cited: 0 };
+  }
+  const paragraphs = splitProseParagraphs(body);
   const assessments: CandidateAssessment[] = [];
   let cited = 0;
   for (const [index, paragraph] of paragraphs.entries()) {
-    const spans = extractClaimCitations(paragraph).flatMap(citation => citation.spans);
-    const claimText = paragraph.replace(/\^\[[^\]]+\]/g, "").trim();
-    if (spans.length) cited++;
-    const base = { candidate: reference, paragraph: index + 1, claimText };
-    if (!spans.length) {
-      assessments.push({ ...base, id: evaluationHash(JSON.stringify([reference, index])),
-        status: "unjudgeable", reason: "Prose has no usable citation." });
+    const groups: Array<{ claimText: string; spans: SourceSpan[]; inferred: boolean }> = [];
+    const marker = /\^\[[^\]]+\]/gu;
+    let cursor = 0;
+    for (let match = marker.exec(paragraph); match; match = marker.exec(paragraph)) {
+      const before = paragraph.slice(cursor, match.index).replace(/\^\[[^\]]+\]/gu, "").trim();
+      const citations = extractClaimCitations(match[0]);
+      const spans = citations.flatMap((citation) => citation.spans);
+      const inferred = citations.some((citation) => citation.inferred === true);
+      if (!before) {
+        // A marker immediately after another marker belongs to the same claim.
+        const previous = groups.at(-1);
+        if (previous) { previous.spans.push(...spans); previous.inferred ||= inferred; }
+      } else if (!isSourceNote(before) && !isLeadInOnly(before)) {
+        groups.push({ claimText: before, spans, inferred });
+      }
+      cursor = match.index + match[0].length;
     }
-    for (const [spanIndex, span] of spans.entries()) {
-      const { evidence, reason } = await inspectSpan(snapshot.hashes, span, read);
-      assessments.push({ ...base, evidence, reason,
-        id: evaluationHash(JSON.stringify([reference, index, spanIndex, claimText, evidence])),
-        status: reason ? "unjudgeable" : "eligible" });
+    if (groups.length) cited++;
+    const base = { candidate: reference, paragraph: index + 1 };
+    if (!groups.length) {
+      if (!isSubstantive(paragraph)) continue;
+      assessments.push({ ...base, claimText: paragraph.replace(/\^\[[^\]]+\]/gu, "").trim(),
+        id: evaluationHash(JSON.stringify([reference, index])), status: "unjudgeable",
+        kind: "uncited", reason: "Prose has no usable citation." });
+      continue;
+    }
+    const trailing = paragraph.slice(cursor).replace(/\^\[[^\]]+\]/gu, "").trim();
+    if (isSubstantive(trailing)) {
+      assessments.push({ ...base, claimText: trailing,
+        id: evaluationHash(JSON.stringify([reference, index, "trailing", trailing])),
+        status: "unjudgeable", kind: "uncited", reason: "Prose after the last citation has no citation." });
+    }
+    for (const [claimIndex, group] of groups.entries()) {
+      const inspected = await inspectSpans(snapshot.hashes, group.spans, read);
+      const kind = inspected.reason
+        ? (inspected.evidence.some((item) => item.status === "changed") ? "changed" : "broken")
+        : (group.inferred ? "inferred" : "cited");
+      assessments.push({ ...base, claimText: group.claimText, evidence: inspected.evidence[0],
+        spans: inspected.evidence, status: inspected.reason ? "unjudgeable" : "eligible",
+        kind, reason: inspected.reason,
+        id: evaluationHash(JSON.stringify([reference, index, claimIndex, group.claimText, inspected.evidence])) });
     }
   }
   return { assessments, prose: paragraphs.length, cited };

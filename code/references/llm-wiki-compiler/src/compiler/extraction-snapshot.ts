@@ -7,6 +7,7 @@
  * fully published ownership and share the compile draft's atomic commit.
  * Missing, incompatible, or malformed snapshots fall back to fresh extraction.
  */
+import { evidenceRefSchema } from "./evidence-ranges.js";
 import { conceptMergeDigest } from "./concept-merge-plan.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -24,6 +25,7 @@ const conceptSchema = z.object({
   provenanceState: z.enum(["extracted", "merged", "inferred", "ambiguous", "imported"]).optional(),
   contradictedBy: z.array(z.object({ slug: z.string(), reason: z.string().optional() }).strict()).optional(),
   promptModifiers: z.array(z.string()).optional(),
+  evidenceRefs: z.array(evidenceRefSchema).min(1),
 }).strict();
 const snapshotSchema = z.object({
   fingerprint: z.string(), sourceHash: z.string(), concepts: z.array(conceptSchema),
@@ -74,6 +76,7 @@ export function reusableExtraction(entry: SourceState | undefined, content: stri
   if (!noPagesLimitEnabled() && snapshot.concepts.length === 0) return undefined;
   if (snapshot.fingerprint !== extractionFingerprint()) return undefined;
   if (snapshot.sourceHash !== entry.hash || snapshot.sourceHash !== extractionSourceHash(content)) return undefined;
+  if (snapshot.concepts.some(c => c.evidenceRefs.some(ref => ref.sourceHash !== snapshot.sourceHash || ref.ranges.some(r => r.end > content.split("\n").length)))) return undefined;
   const slugs = new Set(snapshot.concepts.map((concept) => slugify(concept.concept)));
   if (slugs.size !== new Set(entry.concepts).size || entry.concepts.some((slug) => !slugs.has(slug))) return undefined;
   // Newness belongs to the current run, not the original extraction. Reused

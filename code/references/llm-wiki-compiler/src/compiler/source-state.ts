@@ -14,6 +14,7 @@
  * be flushed to `.llmwiki/state.json` at approval time.
  */
 
+import { createHash } from "node:crypto";
 import type { CompileAccess } from "./compile-access.js";
 import { slugify } from "../utils/markdown.js";
 import type { ExtractionResult } from "./deps.js";
@@ -33,7 +34,7 @@ import type { SourceState } from "../utils/types.js";
  * @returns Map of source filename → SourceState ready for state.json.
  */
 export async function buildExtractionSourceStates(
-  access: CompileAccess,
+  _access: CompileAccess,
   extractions: ExtractionResult[],
 ): Promise<Record<string, SourceState>> {
   const snapshot: Record<string, SourceState> = {};
@@ -41,19 +42,18 @@ export async function buildExtractionSourceStates(
 
   for (const result of extractions) {
     if (result.concepts.length === 0) continue;
-    snapshot[result.sourceFile] = await buildEntry(access, result, compiledAt);
+    snapshot[result.sourceFile] = buildEntry(result, compiledAt);
   }
 
   return snapshot;
 }
 
 /** Build a single SourceState entry for one extraction result. */
-async function buildEntry(
-  access: CompileAccess,
+function buildEntry(
   result: ExtractionResult,
   compiledAt: string,
-): Promise<SourceState> {
-  const hash = await access.hashSource(result.sourceFile);
+): SourceState {
+  const hash = createHash("sha256").update(result.sourceContent).digest("hex");
   return {
     hash,
     concepts: result.concepts.map((concept) => slugify(concept.concept)),

@@ -17,7 +17,8 @@ describe("no-pages-limit selection", () => {
   it.each([undefined, false])("preserves the legacy guidance when the option is %s", enabled => {
     withRunNoPagesLimit(enabled, () => {
       expect(buildExtractionPrompt("source", "")).toContain("请识别 3–8 个值得记录为 Wiki 页面、彼此独立且有意义的主题。");
-      expect(buildPagePrompt("Topic", "source", "", "")).toContain("若整段属于你根据材料作出的推断");
+      expect(buildPagePrompt("Topic", "source", "", "")).toContain("每个事实句或独立观点必须在句末给出引用");
+      expect(buildPagePrompt("Topic", "source", "", "")).toContain("^[inferred:");
       expect(activePromptModifiers()).toEqual({});
     });
   });
@@ -28,8 +29,8 @@ describe("no-pages-limit selection", () => {
       expect(extraction).not.toContain("3–8");
       expect(extraction).toContain("返回空的 concepts 数组");
       const page = buildPagePrompt("Topic", "source", "", "");
-      expect(page).toContain("材料简短时，页面也可以简短");
-      expect(page).toContain("省略来源材料无法支持的论断");
+      expect(page).toContain("材料支持多少写多少");
+      expect(page).toContain("不补常识");
       expect(page).not.toContain("若整段属于你根据材料作出的推断");
       expect(activePromptModifiers()).toEqual({ pagesLimit: "off" });
     });
@@ -54,7 +55,8 @@ describe("no-pages-limit selection", () => {
 
   it("does not reuse a snapshot from the other extraction mode", () => {
     const content = "Source facts.";
-    const concepts = [{ concept: "Topic", summary: "Supported facts", is_new: true }];
+    const concepts = [{ concept: "Topic", summary: "Supported facts", is_new: true,
+      evidenceRefs: [{ source: "source", sourceHash: extractionSourceHash(content), ranges: [{ start: 1, end: 1 }] }] }];
     const entry = { hash: extractionSourceHash(content), concepts: ["topic"], compiledAt: "2026-10-01T00:00:00Z",
       extraction: snapshotExtraction(content, concepts) };
     expect(reusableExtraction(entry, content)).toHaveLength(1);

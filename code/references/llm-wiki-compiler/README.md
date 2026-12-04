@@ -169,6 +169,38 @@ Choose the entry point that matches the task:
 | Export an Open Knowledge Format bundle | `llmwiki export --target okf --out <dir>` |
 | Import an Open Knowledge Format bundle | `llmwiki import --okf <dir> --dry-run`, then review/approve |
 
+## 从资料导入到审核发布
+
+在目标 Wiki 工作目录使用本仓库构建的 CLI。下面以一份制度文件为例，每增加一份资料，重复执行一次 `ingest`。
+
+```bash
+llmwiki ingest "/资料/休假管理制度.md"       # 1. 导入到 sources/
+llmwiki compile --review                   # 2. 生成待审候选
+llmwiki eval --candidates                  # 3. 盘点候选页的引用和证据
+llmwiki review list                        # 4. 找到要审阅的候选 ID
+candidate_id="替换为实际候选ID"
+llmwiki review show "$candidate_id"        # 核对正文、来源和引用
+llmwiki review approve "$candidate_id"     # 5. 确认后发布到本地 wiki/
+```
+
+`--review` 让编译结果进入待审队列。发布前的证据检查需要单独执行；如需模型抽查引用是否支持正文，可在批准前运行 `llmwiki eval --candidates --suite full --sample 20 --out json`。审核者结合检查结果决定是否批准。[候选评估](docs/cli/lint-eval.mdx) · [审核与发布](docs/cli/review.mdx)
+
+图文 PDF 可在第 1 步使用 `llmwiki ingest --precise "/资料/报告.pdf"`。要在写页前合并不同标题的相似概念，可在第 2 步使用 `llmwiki compile --semantic-merge 0.83 --semantic-finance --review`。阈值选择和向量模型配置见命令文档。[PDF 导入](docs/cli/ingest.mdx#flags) · [语义合并](docs/cli/compile.mdx#semantic-merge)
+
+### 批量运行 PDF 文件夹
+
+在编译器仓库目录使用 Node.js 24 或更高版本，先运行一次 `npm ci && npm run build`。本机 Ollama 服务需已启动并下载 `bge-m3`。下例从已有 env 文件读取 `DEEPSEEK_API_KEY`，生成中文 Wiki。也可以按本项目的 provider 文档配置环境变量并省略 `--env-file`。
+
+```bash
+node --env-file="/路径/wiki-demo/.env" scripts/pdf-to-wiki.mjs "/资料/data2" "/输出/data2-wiki"
+```
+
+脚本导入输入目录直属的 PDF，运行带审核的编译、快速证据检查、分批批准和 lint。默认语义阈值为 0.83，并启用财报范围规则。需要让不同 slug 分别写页时，在命令末尾加 `--keep-separate`。对比两种模式时使用两个新的输出目录；重新抽取时模型给出的概念数量可能变化。
+
+终端只显示来源、候选、向量缓存、发布及 lint 的计数。向量数包含旧缓存，净增为零可以表示命中缓存。脚本只考虑本次编译返回的候选 ID；已有的待审页继续用 `review` 命令处理。每个独立资料集使用独立 Wiki 目录。
+
+自动批准沿用这次测试的保守筛选方式：本次语义合并的页面、缺少可用引用的段落所在页、证据版本不匹配的页面以及编译器另行标记的页面均留待审阅。快速检查衡量引用可追溯性。最终发布还会校验页内链接。每次运行的引用问题摘要、批准清单与逐页发布结果保存在输出目录的 `.llmwiki/pdf-run-*/` 下；入口为 `wiki/index.md`。
+
 ## Quick start
 
 ```bash
@@ -490,3 +522,25 @@ MIT
 ## Disclaimer
 
 No LLMs were harmed in the making of this repo.
+
+### Concept evidence ranges
+
+Concept extraction now returns `evidence_ranges` using the source Markdown's original,
+1-based inclusive line numbers. The compiler binds these ranges to the source filename
+and SHA-256, merges ranges when concepts converge, and supplies selected original
+paragraphs/tables to page generation. This adds no separate model call.
+
+References are retained in extraction snapshots and page/candidate `evidenceRefs`
+frontmatter so candidate regeneration uses the same selection. A changed source is
+re-extracted during normal compilation; regeneration with stale, missing or invalid
+references falls back to the current full source and logs the fallback. Older extraction
+snapshots without references are not reused. Empty ranges explicitly mean full-source
+fallback. Coordinates prove location, not semantic relevance or completeness.
+
+Excerpt citations must name original line ranges actually supplied to the writer.
+Whole-file citations and ranges crossing omitted lines are rejected for excerpts,
+including conflict evidence. Paragraph expansion includes nearby table captions and
+notes when present as adjacent Markdown blocks; arbitrary PDF/image structure is not
+inferred. Evidence selections exceeding `LLMWIKI_PROMPT_BUDGET_CHARS` fail explicitly
+instead of silently discarding selected evidence. Legacy inputs without references
+retain the previous full-source budgeting behavior.

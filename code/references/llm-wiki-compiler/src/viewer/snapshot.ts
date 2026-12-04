@@ -47,7 +47,7 @@ import { readCappedNoFollow } from "../utils/confined-read.js";
 import type { ClassifiedState } from "../utils/state.js";
 import { collectViewerPagesFrom, decorateEntityPages, resolveBareSlugList } from "./collect.js";
 import { extractWikilinkSlugs } from "../wiki/collect.js";
-import { isMalformedCitationEntry, splitCitationMarker } from "../utils/markdown.js";
+import { isMalformedCitationEntry, splitCitationMarker, stripInferredPrefix } from "../utils/markdown.js";
 import { buildGraphData } from "./graph.js";
 import { pageTimestamp } from "./page-fields.js";
 import { buildFreshnessSnapshotFrom, computeFreshness, diskSourceFreshnessSources } from "../freshness/index.js";
@@ -370,7 +370,7 @@ function appendCitationWarningsForMarker(
   into: ViewerWarning[],
 ): void {
   for (const entry of splitCitationMarker(raw)) {
-    const trimmed = entry.trim();
+    const trimmed = stripInferredPrefix(entry.trim());
     if (trimmed.length === 0) continue;
     if (isMalformedCitationEntry(trimmed)) {
       into.push({

@@ -19,7 +19,7 @@ import { createCitationJudgeFrom, selectDeterministicSample, type CitationJudgeC
 import { diskEvalFileReads } from "./file-reads.js";
 import { diskEvalAtomicWrites, diskEvalFileWrites, type EvalAtomicWrites } from "./file-writes.js";
 import { diskSourceFileReads, type SourceFileReads } from "./source-path.js";
-import type { CandidateAssessment, CandidateEvalReport, CandidateReference } from "./candidate-types.js";
+import type { CandidateAssessment, CandidateEvalReport, CandidateEvidence, CandidateReference } from "./candidate-types.js";
 import type { ReviewCandidate } from "../utils/types.js";
 
 const REPORT_FILE = path.join(".llmwiki", "eval", "candidates-latest.json");
@@ -72,6 +72,12 @@ function skipReason(candidate: ReviewCandidate | undefined, id: string): string 
 }
 
 /** Inventory candidate snapshots without mutating the queue or compile state. */
+/** A table/list lead-in is not a claim; drop it if the parser still surfaced it. */
+function isNonClaimIntro(text: string): boolean {
+  const trimmed = text.trim();
+  return /[：:][\s\u200b]*$/u.test(trimmed) && trimmed.length <= 120 && !/[。！？]/u.test(trimmed);
+}
+
 async function collectPending(from: CandidateEvalSources, report: CandidateEvalReport): Promise<void> {
   const directory = await from.candidates.directory(CANDIDATES_DIR);
   const ids = directory ? (await listCandidateFileIdsFrom(directory)).sort() : [];
@@ -88,19 +94,31 @@ async function collectPending(from: CandidateEvalSources, report: CandidateEvalR
     report.candidates.push(reference);
     const { assessments, prose, cited } = await candidateAssessments(
       { body: candidate.body, hashes: generationHashes(snapshot!.raw) }, reference, read);
-    report.assessments.push(...assessments);
+    report.assessments.push(...assessments.filter((item) =>
+      !(item.status === "unjudgeable" && item.kind === "uncited" && isNonClaimIntro(item.claimText))));
     report.coverage.proseParagraphs += prose;
     report.coverage.citedParagraphs += cited;
-    if (!prose) report.skippedCandidates.push({ id, reason: "No prose paragraphs in the evaluator's scope." });
+    if (!prose) {
+      const conflicted = assessments.some((item) => item.status === "conflict");
+      report.skippedCandidates.push({ id, reason: conflicted
+        ? "fact-conflicts: page not scored; resolve or explicitly accept the conflict."
+        : "No prose paragraphs in the evaluator's scope." });
+    }
   }
 }
 
-/** Convert one eligible observation to the shared engine's input. */
+/** Convert one eligible claim group to the shared engine's input. */
 function citationPair(item: CandidateAssessment): CitationPair {
-  const evidence = item.evidence!;
+  const spans = (item.spans ?? (item.evidence ? [item.evidence] : []))
+    .filter((evidence): evidence is CandidateEvidence & { spanText: string; lineStart: number; lineEnd: number } =>
+      Boolean(evidence.spanText && evidence.lineStart !== undefined && evidence.lineEnd !== undefined))
+    .map((evidence) => ({ file: evidence.file, text: evidence.spanText,
+      lineStart: evidence.lineStart, lineEnd: evidence.lineEnd }));
+  const first = spans[0];
   return { claimHash: item.id, pageSlug: `candidate:${item.candidate.id}@${item.candidate.revision}`,
-    claimText: item.claimText, citedFile: evidence.file, spanText: evidence.spanText!,
-    lineStart: evidence.lineStart!, lineEnd: evidence.lineEnd! };
+    inferred: item.kind === "inferred", claimText: item.claimText, spans,
+    citedFile: first?.file ?? "", spanText: first?.text ?? "",
+    lineStart: first?.lineStart ?? 1, lineEnd: first?.lineEnd ?? 1 };
 }
 
 /** Configure the chat-only judge once, retaining safe guidance when unavailable. */
@@ -121,8 +139,9 @@ async function judgePending(cache: CitationJudgeCacheFiles, report: CandidateEva
   const eligible = report.assessments.filter(item => item.status === "eligible");
   if (!eligible.length) return;
   const judge = await prepareJudge(cache, report);
-  const pairs = selectDeterministicSample(eligible.map(citationPair), sampleSize);
+  const pairs = selectDeterministicSample(eligible.map((item) => citationPair(item)), sampleSize);
   const selected = new Map(pairs.map(pair => [pair.claimHash, pair]));
+  report.coverage.selectedClaims = pairs.length;
   report.coverage.selectedPairs = pairs.length;
   for (const item of eligible) {
     const pair = selected.get(item.id);
@@ -170,12 +189,15 @@ export async function evaluateCandidatesFrom(from: CandidateEvalSources, suite: 
   if (!Number.isSafeInteger(sampleSize) || sampleSize <= 0) throw new Error("Sample size must be a positive safe integer");
   const report: CandidateEvalReport = { selection: "candidates", suite,
     timestamp: new Date().toISOString(), evidencePolicy: "current-sources", candidates: [], skippedCandidates: [],
-    coverage: { proseParagraphs: 0, citedParagraphs: 0, eligiblePairs: 0, selectedPairs: 0,
-      judgedPairs: 0, unjudgeable: 0, judgeErrors: 0 }, meanScore: null, assessments: [] };
+    coverage: { proseParagraphs: 0, citedParagraphs: 0, eligibleClaims: 0, selectedClaims: 0,
+      judgedClaims: 0, eligiblePairs: 0, selectedPairs: 0, judgedPairs: 0,
+      unjudgeable: 0, judgeErrors: 0 }, meanScore: null, assessments: [] };
   await collectPending(from, report);
-  report.coverage.eligiblePairs = report.assessments.filter(item => item.status === "eligible").length;
+  report.coverage.eligibleClaims = report.assessments.filter(item => item.status === "eligible").length;
+  report.coverage.eligiblePairs = report.coverage.eligibleClaims;
   if (suite === "full") await judgePending(from.judgeCache, report, sampleSize);
   const judged = report.assessments.flatMap(item => item.judgement ? [item.judgement] : []);
+  report.coverage.judgedClaims = judged.length;
   report.coverage.judgedPairs = judged.length;
   report.coverage.unjudgeable = report.assessments.filter(item => item.status === "unjudgeable").length;
   report.coverage.judgeErrors = report.assessments.filter(item => item.status === "judge-error").length;
@@ -189,13 +211,14 @@ export function formatCandidateReport(report: CandidateEvalReport): string {
   const coverage = report.coverage;
   const lines = ["Pending candidate citation support (advisory; not approval)",
     `Current source evidence. ${report.candidates.length} candidates; ${coverage.citedParagraphs}/${coverage.proseParagraphs} prose paragraphs cited.`,
-    `Judged ${coverage.judgedPairs}/${coverage.eligiblePairs} eligible pairs; mean score ${report.meanScore ?? "not measured"}/2.`,
+    `Judged ${coverage.judgedClaims}/${coverage.eligibleClaims} eligible claims; mean score ${report.meanScore ?? "not measured"}/2.`,
     `Unjudgeable: ${coverage.unjudgeable}; judge errors: ${coverage.judgeErrors}.`];
   if (report.judgeUnavailable) lines.push(`Judge unavailable: ${report.judgeUnavailable}`);
   for (const candidate of report.candidates) {
     lines.push(`\n${candidate.id} -> ${candidate.target}\nRevision: ${candidate.revision}\nContent: ${candidate.contentHash}`);
     for (const item of report.assessments.filter(item => item.candidate.id === candidate.id)) {
-      lines.push(`  Paragraph ${item.paragraph}: ${item.status}${item.evidence ? ` (${item.evidence.file}, ${item.evidence.status})` : ""}`,
+      const files = (item.spans ?? (item.evidence ? [item.evidence] : [])).map((span) => span.file).join(", ");
+      lines.push(`  Paragraph ${item.paragraph}: ${item.status}${files ? ` (${files})` : ""}`,
         `    ${item.judgement ? `${item.judgement.score}/2: ${item.judgement.reason}` : item.reason ?? "No verdict requested/selected."}`);
     }
   }

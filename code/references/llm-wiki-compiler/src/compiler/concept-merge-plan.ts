@@ -17,7 +17,10 @@ const group = z.object({
   sources: z.array(title),
 });
 type Group = z.infer<typeof group>;
+import { resolveEmbeddingFingerprint } from "../utils/embeddings-store.js";
+import type { SemanticOptions } from "./semantic-merge.js";
 interface Plan {
+  auto?: SemanticOptions;
   digest: string;
   groups: Group[];
   targets: Map<string, Map<string, string>>;
@@ -52,8 +55,29 @@ function registerAliases(g: Group, canonical: Set<string>, targets: Plan["target
 }
 
 /** Scope one selected plan to the current compile, including concurrent SDK callers. */
-export function withConceptMergePlan<T>(json: string | undefined, run: () => T): T {
+export function withConceptMergePlan<T>(json: string | undefined, run: () => T, auto?: SemanticOptions): T {
+  if (auto) {
+    if (json !== undefined || !Number.isFinite(auto.threshold) || auto.threshold < 0 || auto.threshold > 1) throw new Error("Select a manual plan or a semantic threshold between 0 and 1");
+    const plan = parsePlan("[]");
+    plan.auto = auto;
+    plan.digest = createHash("sha256").update(JSON.stringify(["semantic-v2",auto.threshold,auto.finance,resolveEmbeddingFingerprint()])).digest("hex");
+    return scope.run(plan,run);
+  }
   return scope.run(json === undefined ? undefined : parsePlan(json), run);
+}
+
+export function automaticMergeOptions() { return scope.getStore()?.auto; }
+
+/** Whether this compile resolves identities through any selected merge plan. */
+export function conceptMergePlanActive(): boolean {
+  return scope.getStore() !== undefined;
+}
+
+export function installSemanticPlan(json: string) {
+  const current = scope.getStore();
+  if (!current?.auto) throw new Error("No automatic merge scope");
+  const {groups,targets} = parsePlan(json);
+  Object.assign(current,{groups,targets});
 }
 
 /** Fingerprint an active plan for invalidation and snapshot reuse. */

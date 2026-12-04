@@ -8,10 +8,11 @@
  * content sent to the page-generation LLM.
  */
 
+import { mergeEvidence } from "./evidence-ranges.js";
+import { buildEvidenceContext } from "./evidence-context.js";
 import { slugify } from "../utils/markdown.js";
 import { verbose } from "../utils/output.js";
 import {
-  buildBudgetedCombinedContent,
   resolvePromptBudgetChars,
   type SourceSlice,
 } from "./prompt-budget.js";
@@ -92,6 +93,7 @@ export function reconcileConceptMetadata(
 
   // Merged state is the canonical answer when multiple sources contribute.
   reconciled.provenanceState = "merged";
+  if (existing.evidenceRefs || incoming.evidenceRefs) reconciled.evidenceRefs = mergeEvidence(existing.evidenceRefs, incoming.evidenceRefs);
 
   // Union contradictedBy entries, deduplicating by slug.
   const refs = [...(existing.contradictedBy ?? [])];
@@ -115,7 +117,7 @@ export function reconcileConceptMetadata(
  * Metadata is reconciled across all contributing concepts via
  * reconcileConceptMetadata so contradictions from later sources are not lost.
  *
- * Combined content is then run through {@link buildBudgetedCombinedContent}
+ * Combined content is then selected through {@link buildEvidenceContext}
  * so popular concepts that appear in many overlapping sources do not blow
  * past the LLM provider's context window (issue #39). When the raw total
  * fits the budget, the output is byte-identical to the previous unbudgeted
@@ -146,9 +148,9 @@ export function mergeExtractions(
   const budget = resolvePromptBudgetChars();
   for (const merged of bySlug.values()) {
     const slices = slicesBySlug.get(merged.slug) ?? [];
-    merged.combinedContent = buildBudgetedCombinedContent(
+    merged.combinedContent = buildEvidenceContext(
       merged.concept.concept,
-      slices,
+      slices, merged.concept.evidenceRefs,
     );
     verbose(
       `concept ${merged.slug}: ${slices.length} source(s), ` +

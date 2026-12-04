@@ -36,6 +36,17 @@ describe("pending candidate evaluation", () => {
       } }) });
   }
 
+  it("tells the full judge in Chinese that a cited paragraph is inferred", async () => {
+    await env.writeSource("ref.md", source);
+    await stage("据此推测产量可能增长。 ^[inferred: ref.md:1-2]");
+    const report = await evaluateCandidates(env.dir, "full");
+    expect(report.assessments[0].kind).toBe("inferred");
+    const request = vi.mocked(callClaude).mock.calls[0][0];
+    expect(request.system).toContain("不要求结论逐字出现在来源中");
+    expect(request.messages[0].content).toContain("论断类型：推断");
+    expect(request.messages[0].content).toContain(source);
+  });
+
   it("keeps live verdicts and pending identity separate, preserving all content/state", async () => {
     await env.writeSource("ref.md", source);
     await env.writeConcept("same", body);
@@ -104,6 +115,20 @@ describe("pending candidate evaluation", () => {
     expect(report.meanScore).toBeNull();
     expect(report.assessments[0].reason).toContain(reason);
     expect(callClaude).not.toHaveBeenCalled();
+  });
+
+  it("classifies cited, inferred and uncited prose by kind", async () => {
+    await env.writeSource("ref.md", source);
+    await stage("Direct claim. ^[ref.md:1-2]\n\nDerived claim. ^[inferred: ref.md:1-2]\n\nBare claim.");
+    const report = await evaluateCandidates(env.dir, "fast");
+    expect(report.assessments.map((assessment) => assessment.kind)).toEqual(["cited", "inferred", "uncited"]);
+  });
+
+  it("classifies a missing source as broken rather than uncited", async () => {
+    await env.writeSource("ref.md", source);
+    await stage("Missing source. ^[ghost.md:1-2]");
+    const report = await evaluateCandidates(env.dir, "fast");
+    expect(report.assessments[0]).toMatchObject({ kind: "broken", status: "unjudgeable" });
   });
 
   it("fast mode describes eligibility without calling the judge", async () => {

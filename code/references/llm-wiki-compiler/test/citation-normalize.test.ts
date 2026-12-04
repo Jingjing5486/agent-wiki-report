@@ -312,3 +312,47 @@ describe("normalizer output is always accepted by the malformed-citation validat
     expect(checkPageMalformedCitations(result, "wiki/concepts/test.md")).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Inferred markers
+// ---------------------------------------------------------------------------
+
+describe("inferred citations", () => {
+  const source = "report.md";
+  const content = makeContent(source, 100);
+
+  it("keeps the inferred prefix and parses the spans", async () => {
+    const { extractClaimCitations } = await import("../src/utils/markdown.js");
+    const [citation] = extractClaimCitations("Claim.^[inferred: report.md:1-2, report.md:9-10]");
+    expect(citation.inferred).toBe(true);
+    expect(citation.spans.map((span) => span.file)).toEqual(["report.md", "report.md"]);
+    expect(citation.spans.map((span) => span.lines)).toEqual([
+      { start: 1, end: 2 }, { start: 9, end: 10 },
+    ]);
+  });
+
+  it("preserves the prefix when the filename is valid", () => {
+    const result = normalizeCitationsInBody("Claim.^[inferred: report.md:1-2]", [source], content);
+    expect(result).toBe("Claim.^[inferred: report.md:1-2]");
+  });
+
+  it("repairs an inferred .pdf suffix to the real .md source", () => {
+    const result = normalizeCitationsInBody("Claim.^[inferred: report.pdf:24-25]", [source], content);
+    expect(result).toBe("Claim.^[inferred: report.md:24-25]");
+  });
+
+  it("repairs a repeated .pdf suffix on a direct citation", () => {
+    const result = normalizeCitationsInBody("Claim.^[report.pdf.pdf:1-2]", [source], content);
+    expect(result).toBe("Claim.^[report.md:1-2]");
+  });
+
+  it("leaves an unknown inferred filename for provenance lint", () => {
+    const result = normalizeCitationsInBody("Claim.^[inferred: other.pdf:1-2]", [source], content);
+    expect(result).toBe("Claim.^[inferred: other.pdf:1-2]");
+  });
+
+  it("is not reported as malformed", () => {
+    const body = "Claim.^[inferred: report.md:1-2]";
+    expect(checkPageMalformedCitations(body, "wiki/concepts/test.md")).toEqual([]);
+  });
+});

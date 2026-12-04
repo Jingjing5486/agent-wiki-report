@@ -9,3 +9,5 @@ unit_max_chars = 48000
 unit_max_pages = 32
 max_topics_per_unit = 4
 repair_attempts = 1
+
+batch_size = 3

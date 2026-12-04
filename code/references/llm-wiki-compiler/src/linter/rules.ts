@@ -342,13 +342,16 @@ export async function checkContradictedPagesFrom(sources: LintPageSources): Prom
   for (const page of pages) {
     const { meta } = parseFrontmatter(page.content);
     const { contradictedBy } = parseProvenanceMetadata(meta);
-    if (!contradictedBy || contradictedBy.length === 0) continue;
-    const slugs = contradictedBy.map((r) => r.slug).join(", ");
+    const factConflicts = Array.isArray(meta.factConflicts) ? meta.factConflicts : [];
+    if ((!contradictedBy || contradictedBy.length === 0) && factConflicts.length === 0) continue;
+    const parts: string[] = [];
+    if (contradictedBy?.length) parts.push(`contradicts ${contradictedBy.map((r) => r.slug).join(", ")}`);
+    if (factConflicts.length) parts.push(`${factConflicts.length} unresolved fact conflict(s) — review before relying on the page`);
     results.push({
       rule: "contradicted-page",
       severity: "warning",
       file: page.filePath,
-      message: `Page contradicts: ${slugs}`,
+      message: `Page has open content conflict: ${parts.join("; ")}`,
     });
   }
 

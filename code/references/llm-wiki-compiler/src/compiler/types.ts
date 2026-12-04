@@ -29,6 +29,8 @@ export interface MergedConcept {
   rebuild?: boolean;
   /** Link targets this page may use; identical for every concept page in one compile. */
   linkTargets?: readonly string[];
+  /** Structured concepts list (slug/title/summary) offered to the page writer. */
+  targets?: readonly import("./link-targets.js").ConceptTarget[];
 }
 
 /** Buckets of source changes used by the compile pipeline. */

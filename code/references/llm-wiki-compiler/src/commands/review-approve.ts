@@ -71,6 +71,7 @@ import * as output from "../utils/output.js";
 import type { ReviewCandidate } from "../utils/types.js";
 import { runReviewUnderLock, readCandidateUnderLock } from "./review-helpers.js";
 import { checkCandidatePublication, checkAnswerPlan, isValidatedAnswer } from "./review-publication.js";
+import { parseFrontmatter } from "../utils/markdown.js";
 import { finalizeReviewApprovals } from "./review-finalize.js";
 import { targetUnchangedSincePropose } from "./review-target-precondition.js";
 
@@ -78,6 +79,8 @@ import { targetUnchangedSincePropose } from "./review-target-precondition.js";
 export interface ReviewApproveOptions {
   /** Required for connector candidates: sha256 printed by `review show`. */
   draftContentHash?: string;
+  /** Allow structural approval while keeping unresolved fact conflicts open. */
+  acceptConflicts?: boolean;
 }
 
 /** The collaborators one under-lock approval composes; none is storage. */
@@ -169,6 +172,16 @@ export async function approveUnderLockWith(
     return;
   }
   if (!(await candidateNamespacesPermitApproval(steps, root, id))) return;
+
+  const { meta } = parseFrontmatter(candidate.body);
+  if (!options.acceptConflicts && Array.isArray(meta.factConflicts) && meta.factConflicts.length > 0) {
+    output.status("!", output.error(
+      "Candidate not approved: unresolved fact conflicts. Review them, then use --accept-conflicts " +
+      "to approve structurally while keeping the conflict open.",
+    ));
+    process.exitCode = 1;
+    return;
+  }
 
   if (!await steps.checkPublication(root, candidate)) return;
   const pagePath = await routeApprovedPageWrite(steps, root, candidate, id);

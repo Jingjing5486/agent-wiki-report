@@ -34,6 +34,24 @@ export {
 } from "@atomicstrata/llmwiki-core";
 
 export { createWiki } from "./sdk/wiki.js";
+export { regenerateCandidates, buildConceptLinkTargets, buildConceptTargetsForInputs } from "./compiler/regenerate.js";
+export type { ConceptTarget } from "./compiler/link-targets.js";
+export type {
+  ConceptInput,
+  RegeneratedCandidate,
+  RegenerateOptions,
+} from "./compiler/regenerate.js";
+export {
+  createWikilinkResolver,
+  sanitizeWikilinks,
+  sanitizeProjectBody,
+} from "./compiler/wikilink-sanitize.js";
+export type {
+  WikilinkRepair,
+  SanitizedBody,
+  WikilinkResolver,
+  WikilinkVerdict,
+} from "./compiler/wikilink-sanitize.js";
 export { startViewer, type StartViewerOptions } from "@atomicstrata/llmwiki-core";
 export type {
   ViewerDeps, LiveStageProjectionProvider, LiveStageProjectionResult,

@@ -5,7 +5,8 @@
  * Tests extraction, deterministic sampling, cache loading, and score aggregation.
  */
 
-import { vi } from "vitest";
+import { beforeEach, vi } from "vitest";
+import { callClaude } from "../src/utils/llm.js";
 import {
   extractCitationPairs,
   selectDeterministicSample,
@@ -18,6 +19,12 @@ vi.mock("../src/utils/llm.js", () => ({
     JSON.stringify({ score: 2, reason: "Source fully supports the claim." }),
   ),
 }));
+
+beforeEach(() => {
+  const spy = vi.mocked(callClaude);
+  spy.mockReset();
+  spy.mockResolvedValue(JSON.stringify({ score: 2, reason: "Source fully supports the claim." }));
+});
 
 describe("extractCitationPairs", () => {
   const env = useLintTempRoot("eval-citsup-extract");
@@ -120,6 +127,19 @@ describe("selectDeterministicSample", () => {
 describe("evaluateCitationSupport", () => {
   const env = useLintTempRoot("eval-citsup-full");
 
+  it("groups all spans of one live citation marker into one pair", async () => {
+    await env.writeSource("multi.md", "Line 1\nLine 2\nLine 3\nLine 4\n");
+    await env.writeConcept(
+      "multi-span",
+      `---\ntitle: Multi Span\nsources: [multi.md]\nsummary: A concept.\ncreatedAt: 2024-01-01\nupdatedAt: 2024-01-01\n---\n\nThis claim uses two spans.^[multi.md:1-2, multi.md:3-4]\n`,
+    );
+    const pairs = await extractCitationPairs(env.dir);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].spans).toHaveLength(2);
+    expect(pairs[0].spans?.map((span) => span.file)).toEqual(["multi.md", "multi.md"]);
+  });
+
+
   it("returns null when no cited paragraphs exist", async () => {
     await env.writeConcept(
       "empty",
@@ -160,7 +180,11 @@ describe("evaluateCitationSupport", () => {
     const { callClaude } = await import("../src/utils/llm.js");
     const spy = vi.mocked(callClaude);
     spy.mockClear();
-    spy.mockRejectedValueOnce(new Error("temporary timeout"));
+    spy.mockImplementation(async (request) => {
+      const content = String((request as { messages?: Array<{ content?: unknown }> }).messages?.[0]?.content ?? "");
+      if (content.includes("First claim")) throw new Error("temporary timeout");
+      return JSON.stringify({ score: 2, reason: "supported" });
+    });
 
     await env.writeSource("src.md", "Line 1\nLine 2\n");
     await env.writeConcept(
@@ -178,7 +202,7 @@ describe("evaluateCitationSupport", () => {
     const { callClaude } = await import("../src/utils/llm.js");
     const spy = vi.mocked(callClaude);
     spy.mockClear();
-    spy.mockRejectedValueOnce(new Error("ANTHROPIC_API_KEY not set"));
+    spy.mockRejectedValue(new Error("ANTHROPIC_API_KEY not set"));
 
     await env.writeSource("src.md", "Line 1\n");
     await env.writeConcept(
@@ -209,7 +233,7 @@ describe("evaluateCitationSupport", () => {
       `---\ntitle: New Uncached\nsources: [src.md]\nsummary: A concept.\ncreatedAt: 2024-01-01\nupdatedAt: 2024-01-01\n---\n\nThis claim is not yet cached.^[src.md:2-2]\n`,
     );
     spy.mockClear();
-    spy.mockRejectedValueOnce(new Error("ANTHROPIC_API_KEY not set"));
+    spy.mockRejectedValue(new Error("ANTHROPIC_API_KEY not set"));
 
     // pair 1 served from cache, pair 2 fails — all new calls failed → must throw
     await expect(evaluateCitationSupport(env.dir, 10)).rejects.toThrow("ANTHROPIC_API_KEY not set");

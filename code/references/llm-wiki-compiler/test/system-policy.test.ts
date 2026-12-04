@@ -148,12 +148,12 @@ describe("the policy in the prompt", () => {
   it("is introduced as additive, not as a replacement", async () => {
     const prompt = await under(POLICY, () => buildPagePrompt("C", "src", "", ""));
     expect(prompt).toContain("在遵守以上所有内置规则的基础上");
-    expect(prompt).toContain("事实陈述必须有来源材料支持。");
+    expect(prompt).toContain("只使用给定来源，不得补充外部知识。");
   });
 });
 
 describe("PROMPT_VERSION", () => {
-  it("identifies the Chinese concept-page instructions as v9", () => {
-    expect(PROMPT_VERSION).toBe("v9");
+  it("identifies the Chinese concept-page instructions as v16", () => {
+    expect(PROMPT_VERSION).toBe("v16");
   });
 });

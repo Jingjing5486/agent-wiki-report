@@ -40,3 +40,26 @@ llmwiki compile --review --concept-merge-plan /path/to/selected-plan.json
 ```
 
 映射以“来源文件 + 抽取标题的 slug”为单位。匹配项使用规范标题，生成页保留别名和各来源；同一文件内两种写法收敛到同页时，来源只记录一次。方案变更参与增量编译指纹。新的写法或新的来源需要重新计算或更新方案。此次实验使用既有候选页做离线测量，没有重写原来的 274 页，也没有调用付费页面生成服务。
+
+## 直接在编译时合并
+
+构建本仓库版本后，在 Wiki 项目目录运行以下命令。聊天模型按项目原有配置负责抽取和写页，以下两个环境变量单独指定向量模型。先启动安装了 bge-m3 的本机 Ollama。
+
+```sh
+export LLMWIKI_EMBEDDING_PROVIDER=ollama
+export LLMWIKI_EMBEDDING_MODEL=bge-m3
+llmwiki compile --semantic-merge 0.83 --review
+llmwiki review list
+llmwiki review show <候选ID>
+llmwiki review approve <候选ID>
+```
+
+同名 slug 先汇总，编译器比较不同 slug 的标题和摘要，按余弦分数从高到低进行完全链接分组，再按规范标题组织来源并生成页面。已发布的规范页优先；两个已发布页面保留独立身份。财报语料可以加 `--semantic-finance` 开启公司、报告期和标题范围检查。每次实际抽取时，自动方案写入项目的 `.llmwiki/semantic-merge-plan.json`，按模型配置和精确输入缓存的向量保存在同目录的 `concept-vector-*.json`。要手工调整，可以复制方案、编辑，再用 `--concept-merge-plan <文件>` 编译。普通 compile 默认使用原有 slug 合并流程。
+
+从资料文件夹开始时，在目标 Wiki 工作目录逐个导入支持的文档，例如：
+
+```sh
+find "/绝对路径/资料" -type f \( -iname '*.md' -o -iname '*.txt' -o -iname '*.pdf' \) -exec llmwiki ingest '{}' \;
+```
+
+批准候选后，正式概念页在 `wiki/concepts/`。可以用 `llmwiki lint` 检查，并用 `llmwiki view --open` 在本机查看。

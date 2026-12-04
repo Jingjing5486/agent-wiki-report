@@ -46,7 +46,7 @@ export interface ReviewBatchSteps {
   /** Release the project lock. */
   releaseLock(): Promise<void>;
   /** Plan the valid subset, recording each refusal in `results`. */
-  plan(items: ReviewBatchItem[], results: ReviewBatchCandidateResult[]): Promise<PlannedReviewApproval[]>;
+  plan(items: ReviewBatchItem[], results: ReviewBatchCandidateResult[], options?: { acceptConflicts?: boolean }): Promise<PlannedReviewApproval[]>;
   /** Refuse unless the candidate store may be mutated (no archive insert needed). */
   assertCandidateAccess(): Promise<void>;
   /** Open the embedding intent for the approved candidates. */
@@ -66,7 +66,7 @@ function diskReviewBatchSteps(root: string): ReviewBatchSteps {
   return {
     acquireLock: () => acquireMutationLock(root, "review"),
     releaseLock: () => releaseLock(root),
-    plan: (items, results) => planReviewBatch(root, items, results),
+    plan: (items, results, options) => planReviewBatch(root, items, results, options),
     assertCandidateAccess: () => assertCandidateMutationAccess(root, false),
     prepareIntent: (candidates) => prepareReviewEmbeddingIntent(root, candidates),
     unrecordable: (pageIds) => unrecordableScopedIds(root, pageIds),
@@ -80,6 +80,7 @@ function diskReviewBatchSteps(root: string): ReviewBatchSteps {
 interface ReviewApproveBatchOptions {
   input: string;
   json?: boolean;
+  acceptConflicts?: boolean;
 }
 
 /** Read a manifest and print one outcome; JSON mode suppresses all progress output. */
@@ -87,7 +88,7 @@ export default async function reviewApproveBatchCommand(options: ReviewApproveBa
   const run = async (): Promise<ReviewBatchResult> => {
     try {
       const manifest = await readReviewBatchManifest(options.input);
-      return await approveReviewBatch(process.cwd(), manifest);
+      return await approveReviewBatch(process.cwd(), manifest, { acceptConflicts: options.acceptConflicts === true });
     } catch (error) {
       return { ...emptyResult(), status: "failed", error: errorMessage(error) };
     }
@@ -99,12 +100,16 @@ export default async function reviewApproveBatchCommand(options: ReviewApproveBa
 }
 
 /** Execute an approval manifest under one lock and return a complete structured result. */
-export async function approveReviewBatch(root: string, manifest: ReviewBatchManifest): Promise<ReviewBatchResult> {
-  return approveReviewBatchWith(diskReviewBatchSteps(root), manifest);
+export async function approveReviewBatch(
+  root: string, manifest: ReviewBatchManifest, options: { acceptConflicts?: boolean } = {},
+): Promise<ReviewBatchResult> {
+  return approveReviewBatchWith(diskReviewBatchSteps(root), manifest, options);
 }
 
 /** {@link approveReviewBatch} over {@link ReviewBatchSteps}: THE ONE BODY. */
-export async function approveReviewBatchWith(steps: ReviewBatchSteps, manifest: ReviewBatchManifest): Promise<ReviewBatchResult> {
+export async function approveReviewBatchWith(
+  steps: ReviewBatchSteps, manifest: ReviewBatchManifest, options: { acceptConflicts?: boolean } = {},
+): Promise<ReviewBatchResult> {
   const started = performance.now();
   const result = emptyResult();
   let locked = false;
@@ -114,7 +119,7 @@ export async function approveReviewBatchWith(steps: ReviewBatchSteps, manifest: 
     result.results = unique.results;
     await timeReviewPhase(result.timingsMs, "lockWait", async () => { locked = await steps.acquireLock(); });
     if (!locked) throw new Error("Could not acquire lock. Try again later.");
-    await runBatchUnderLock(steps, { ...validated, candidates: unique.items }, result);
+    await runBatchUnderLock(steps, { ...validated, candidates: unique.items }, result, options);
     result.status = result.results.every((item) => item.status === "approved") ? "completed" : "partial";
   } catch (error) {
     result.status = "failed";
@@ -132,10 +137,11 @@ async function runBatchUnderLock(
   steps: ReviewBatchSteps,
   manifest: ReviewBatchManifest,
   result: ReviewBatchResult,
+  options: { acceptConflicts?: boolean } = {},
 ): Promise<void> {
   let approvals: PlannedReviewApproval[] = [];
   await timeReviewPhase(result.timingsMs, "validation", async () => {
-    approvals = await steps.plan(manifest.candidates, result.results);
+    approvals = await steps.plan(manifest.candidates, result.results, options);
   });
   if (approvals.length === 0) return;
   await steps.assertCandidateAccess();

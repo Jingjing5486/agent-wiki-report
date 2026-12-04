@@ -120,6 +120,8 @@ program
 
 addProviderOption(program.command("compile").description("Compile sources/ into an interlinked wiki"))
   .option("--no-pages-limit", "Remove the requested 3–8 concepts per source; allow source-supported results with no pages")
+  .option("--semantic-merge <threshold>", "Merge concept slugs before generation using document embeddings", Number)
+  .option("--semantic-finance", "Apply financial scope checks during semantic merge")
   .option("--concept-merge-plan <path>", "Apply a JSON semantic merge plan to matching source titles")
   .option("--instructions <path>", "Add UTF-8 project instructions for this compile (max 64 KiB); changing or omitting them recompiles affected pages")
   .option(
@@ -146,6 +148,8 @@ addProviderOption(program.command("compile").description("Compile sources/ into 
     pagesLimit?: boolean;
     instructions?: string;
     conceptMergePlan?: string;
+    semanticMerge?: number;
+    semanticFinance?: boolean;
     concurrency?: string;
     verbose?: boolean;
   }) => {
@@ -157,7 +161,8 @@ addProviderOption(program.command("compile").description("Compile sources/ into 
       const conceptMergePlan = options.conceptMergePlan && await readFile(options.conceptMergePlan, "utf8");
       const systemPolicy = await readInstructions(options.instructions);
       requireCompileProvider();
-      await compileCommand({ review: options.review, concurrency: parseConcurrencyFlag(options.concurrency), systemPolicy, conceptMergePlan,
+      if (options.semanticFinance && options.semanticMerge === undefined) throw new Error("--semantic-finance requires --semantic-merge");
+      await compileCommand({ semanticMerge: options.semanticMerge, semanticFinance: options.semanticFinance, review: options.review, concurrency: parseConcurrencyFlag(options.concurrency), systemPolicy, conceptMergePlan,
         noPagesLimit: options.pagesLimit === false });
     } catch (err) {
       console.error(`\x1b[31mError:\x1b[0m ${err instanceof Error ? err.message : err}`);

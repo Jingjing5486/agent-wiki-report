@@ -22,6 +22,25 @@ import { slugify } from "../utils/markdown.js";
 /** Maximum characters of rendered link-target lines offered to one page prompt. */
 export const LINK_TARGET_BUDGET_CHARS = 8_000;
 
+/** Structured concept lists carry summaries, so they get a larger budget. */
+export const CONCEPT_TARGET_BUDGET_CHARS = 20_000;
+
+/** A page the writer may select as related: stable identity plus one-line summary. */
+export interface ConceptTarget {
+  slug: string;
+  title: string;
+  summary: string;
+}
+
+/** Longest summary offered to the relevance decision; longer text is clipped. */
+const MAX_TARGET_SUMMARY_CHARS = 160;
+
+/** One plain line, clipped for a prompt's concept list. */
+function plainSummary(text: string): string {
+  const line = plainLine(text);
+  return line.length > MAX_TARGET_SUMMARY_CHARS ? `${line.slice(0, MAX_TARGET_SUMMARY_CHARS)}…` : line;
+}
+
 /** Longest title offered as a link target; longer ones are not page names. */
 const MAX_TARGET_TITLE_CHARS = 200;
 
@@ -63,6 +82,44 @@ function renderSorted(refs: readonly PageRef[], seenSlugs: Set<string>): string[
     rendered.push(target);
   }
   return rendered;
+}
+
+/**
+ * Structured link targets for the page prompt's concept list and the
+ * `relatedConcepts` output. Current concepts contribute their extraction
+ * summary; existing pages contribute a title only (their summary lives in the
+ * page frontmatter and is not read here, to keep this pass cheap).
+ */
+export async function buildConceptTargets(
+  project: CompileProject,
+  merged: readonly MergedConcept[],
+): Promise<ConceptTarget[]> {
+  const refs: ConceptTarget[] = merged.map((entry) => ({
+    slug: entry.slug,
+    title: entry.concept.concept,
+    summary: entry.concept.summary ?? "",
+  }));
+  for (const page of await asCompileAccess(project).listConceptTitles()) {
+    refs.push({ slug: page.slug, title: page.title, summary: "" });
+  }
+
+  const seen = new Set<string>();
+  const targets: ConceptTarget[] = [];
+  let used = 0;
+  for (const ref of refs.sort((a, b) => a.title.localeCompare(b.title))) {
+    const title = plainLine(ref.title);
+    if (!title || title.length > MAX_TARGET_TITLE_CHARS || LINK_SYNTAX.test(title)) continue;
+    if (!ref.slug || slugify(ref.slug) !== ref.slug) continue;
+    const key = ref.slug.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const summary = plainSummary(ref.summary ?? "");
+    const line = `- ${ref.slug} | ${title}${summary ? ` | ${summary}` : ""}`;
+    if (used + line.length + 1 > CONCEPT_TARGET_BUDGET_CHARS) continue;
+    used += line.length + 1;
+    targets.push({ slug: ref.slug, title, summary });
+  }
+  return targets;
 }
 
 /**

@@ -10,7 +10,7 @@ import { CONCEPT_EXTRACTION_TOOL } from "../src/compiler/prompts.js";
 import type { SourceState } from "../src/utils/types.js";
 
 const content = "Evidence for a shared concept.";
-const concepts = [{ concept: "Shared", summary: "Supported", is_new: true, confidence: 0.8 }];
+const concepts = [{ evidenceRefs: [{source: "s.md", sourceHash: extractionSourceHash(content), ranges: [{start: 1, end: 1}]}], concept: "Shared", summary: "Supported", is_new: true, confidence: 0.8 }];
 
 /** Produce a committed, matching extraction without invoking any provider. */
 function entry(): SourceState {

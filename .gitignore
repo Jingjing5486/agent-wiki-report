@@ -1,0 +1,8 @@
+# Local run artifacts and generated embedding data
+.DS_Store
+/artifacts/
+/code/apps/wiki-demo/semantic_merge/vectors/
+**/.llmwiki/
+**/.llm-wiki/
+**/embeddings.json
+**/concept-vector-*.json

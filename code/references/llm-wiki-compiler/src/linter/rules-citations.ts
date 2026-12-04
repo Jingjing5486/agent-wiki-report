@@ -28,6 +28,7 @@ import {
   parseCitationLineRanges,
   parseFrontmatter,
   splitCitationMarker,
+  stripInferredPrefix,
 } from "../utils/markdown.js";
 import { SOURCES_DIR } from "../utils/constants.js";
 import type { LintResult } from "./types.js";
@@ -44,7 +45,7 @@ import {
 
 /** Strip an optional `:start-end` or `#Lstart-Lend` span suffix from a citation entry. */
 function stripSpanSuffix(entry: string): string {
-  return entry.split(/[:#]/, 1)[0];
+  return stripInferredPrefix(entry).split(/[:#]/, 1)[0];
 }
 
 /** Count the number of lines in a file's text content. */
@@ -187,7 +188,7 @@ async function collectBrokenForMarker(
   out: LintResult[],
 ): Promise<void> {
   for (const part of splitCitationMarker(captured)) {
-    const trimmed = part.trim();
+    const trimmed = stripInferredPrefix(part.trim());
     if (trimmed.length === 0) continue;
     const filename = stripSpanSuffix(trimmed);
     if (!(await lookup.exists(filename))) {

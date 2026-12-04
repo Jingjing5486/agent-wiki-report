@@ -18,6 +18,7 @@
     "llmwiki": "dist/cli.js"
   },
   "scripts": {
+    "pdf-to-wiki": "node scripts/pdf-to-wiki.mjs",
     "build": "tsup",
     "dev": "tsup --watch src --watch scripts --watch tsconfig.json --watch \"packages/*/package.json\" --watch \"packages/*/tsup.config.ts\"",
     "benchmark:review": "node scripts/benchmark-review-batch.mjs",

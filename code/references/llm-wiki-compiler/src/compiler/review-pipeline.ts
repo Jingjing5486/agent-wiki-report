@@ -13,6 +13,7 @@ import {
   parseProvenanceMetadata,
   validateWikiPage,
 } from "../utils/markdown.js";
+import { PageWriteExhaustedError } from "./page-write-issues.js";
 import { promptModifiersDigest } from "./prompt-modifiers.js";
 import { pickStatesForSources } from "./source-state.js";
 import { renderMergedPageContent } from "./page-renderer.js";
@@ -63,23 +64,29 @@ export async function generateMergedPage(
   sourceStates: SourceStateMap,
   policy: ReviewPolicy,
 ): Promise<MergedPageOutcome> {
-  const fullPage = await renderMergedPageContent(access, entry, schema);
+  let fullPage: string;
+  try { fullPage = await renderMergedPageContent(access, entry, schema); }
+  catch (error) {
+    if (error instanceof PageWriteExhaustedError) return { error: error.message };
+    throw error;
+  }
+  const { meta } = parseFrontmatter(fullPage);
+  if (Array.isArray(meta.factConflicts) && meta.factConflicts.length > 0) {
+    const diagnostics: ReviewDiagnostics = { schemaViolations: [], provenanceViolations: [] };
+    const signals = { ...buildPolicySignals(fullPage, diagnostics), contradicted: true };
+    return await persistReviewCandidate(access, entry, fullPage, sourceStates, diagnostics, signals, {
+      reviewMode: "forced",
+      heldReasons: [{ code: "manual-review-requested", detail: "Factual conflicts: manual triage required; citation checks not run" }],
+    });
+  }
   const diagnostics = await collectReviewDiagnostics(access, entry, fullPage, schema);
   const signals = buildPolicySignals(fullPage, diagnostics);
   const reasons = evaluatePolicy(signals, policy);
 
-  if (options.review) {
-    const heldReasons = [{ code: "manual-review-requested" } as HeldReason, ...reasons];
+  if (options.review || reasons.length > 0) {
     return await persistReviewCandidate(access, entry, fullPage, sourceStates, diagnostics, signals, {
-      reviewMode: "forced",
-      heldReasons,
-    });
-  }
-
-  if (reasons.length > 0) {
-    return await persistReviewCandidate(access, entry, fullPage, sourceStates, diagnostics, signals, {
-      reviewMode: "policy",
-      heldReasons: reasons,
+      reviewMode: options.review ? "forced" : "policy",
+      heldReasons: options.review ? [{ code: "manual-review-requested" }, ...reasons] : reasons,
     });
   }
 

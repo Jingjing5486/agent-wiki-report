@@ -11,6 +11,7 @@
  */
 
 import path from "path";
+import { bindEvidence } from "./evidence-ranges.js";
 import type { CompileAccess } from "./compile-access.js";
 import { callClaude } from "../utils/llm.js";
 import {
@@ -27,7 +28,8 @@ import {
 import * as output from "../utils/output.js";
 import { verbose } from "../utils/output.js";
 import { SOURCES_DIR } from "../utils/constants.js";
-import { canonicalizeConcepts } from "./concept-merge-plan.js";
+import { generateSemanticPlan } from "./semantic-merge.js";
+import { automaticMergeOptions, installSemanticPlan, canonicalizeConcepts } from "./concept-merge-plan.js";
 import pLimit from "p-limit";
 import { reusableExtraction } from "./extraction-snapshot.js";
 import type {
@@ -99,23 +101,28 @@ export async function runExtractionPhases(
   reusableSources: ReadonlySet<string> = new Set(),
 ): Promise<ExtractionResult[]> {
   const limit = pLimit(concurrency);
-  const reuse = { state, eligible: reusableSources };
-  const extractions = await extractSourcesLimited(access, toCompile.map((c) => c.file), limit, reuse);
+  // Automatic grouping needs the original titles; published snapshots hold canonical titles.
+  const reuse = { state, eligible: automaticMergeOptions() ? new Set<string>() : reusableSources };
+  const raw = await extractSourcesLimited(access, toCompile.map((c) => c.file), limit, reuse);
 
   while (true) {
+    const options = automaticMergeOptions();
+    let extractions = raw;
+    if (options) {
+      installSemanticPlan(await generateSemanticPlan(access, raw, options));
+      extractions = raw.map(r => ({...r, concepts:canonicalizeConcepts(r.sourceFile,r.concepts)}));
+    }
     const extracted = new Set(extractions.map((result) => result.sourceFile));
     const lateAffected = findLateAffectedSources(
       extractions, state, changeSets.scoped, extracted, changeSets.detected,
     );
-    if (lateAffected.length === 0) break;
+    if (lateAffected.length === 0) return extractions;
     for (const file of lateAffected) {
       output.status("~", output.info(`${file} [shares concept with new source]`));
     }
     const batch = await extractSourcesLimited(access, lateAffected, limit, reuse);
-    extractions.push(...batch);
+    raw.push(...batch);
   }
-
-  return extractions;
 }
 
 /**
@@ -142,8 +149,8 @@ async function extractForSource(
   const chars = sourceContent.length;
   verbose(`source ${sourceFile}: ${lines} lines, ${chars} chars`);
   const existingIndex = await access.readExtractionIndex();
-  const extracted = await extractConcepts(sourceContent, existingIndex);
-  const concepts = canonicalizeConcepts(sourceFile, extracted);
+  const extracted = bindEvidence(await extractConcepts(sourceContent, existingIndex), sourceFile, sourceContent);
+  const concepts = automaticMergeOptions() ? extracted : canonicalizeConcepts(sourceFile, extracted);
 
   if (concepts && concepts.length > 0) {
     const names = concepts.map((c) => c.concept).join(", ");

@@ -35,7 +35,12 @@ Content longer than 100,000 characters is truncated. The saved file records `tru
 
 ### Flags
 
-`llmwiki ingest` takes no flags beyond the positional `<url|file>` argument. Source type detection, character limits, and output paths are handled automatically.
+- `--precise` enables vision-assisted ingestion for local PDFs. It combines the PDF text layer, descriptions of embedded images, and vision output from screenshots of pages with little extractable text into one Markdown source. Configure a vision-capable provider for the image and screenshot steps.
+- `--verbose` prints processing progress.
+
+```bash
+llmwiki ingest --precise "/资料/图文报告.pdf"
+```
 
 ### Examples
 

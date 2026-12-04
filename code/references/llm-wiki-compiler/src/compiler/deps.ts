@@ -17,6 +17,7 @@ import * as output from "../utils/output.js";
 import type { WikiState, SourceChange, ExtractedConcept } from "../utils/types.js";
 import type { CompileStateDraft } from "./compile-state-draft.js";
 import { noPagesLimitEnabled } from "./prompt-modifiers.js";
+import { conceptMergePlanActive } from "./concept-merge-plan.js";
 
 export interface ExtractionResult {
   sourceFile: string;
@@ -402,7 +403,7 @@ export function freezeFailedExtractions(
 /** Find prior assignments withdrawn by a successful opt-in extraction. */
 export function findWithdrawnConcepts(results: ExtractionResult[]): Set<string> {
   const withdrawn = new Set<string>();
-  if (!noPagesLimitEnabled()) return withdrawn;
+  if (!noPagesLimitEnabled() && !conceptMergePlanActive()) return withdrawn;
   for (const result of results) {
     if (result.failed || result.reused) continue;
     const current = new Set(result.concepts.map((concept) => slugify(concept.concept)));

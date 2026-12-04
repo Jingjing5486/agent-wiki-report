@@ -21,6 +21,9 @@ Run from your project root. If `sources/` is empty or doesn't exist yet, compile
 | Flag | Description |
 |------|-------------|
 | `--review` | Write generated pages to `.llmwiki/candidates/` instead of `wiki/`. Pages are held for human review and don't appear in the live wiki until you approve them with `llmwiki review approve <id>`. |
+| `--semantic-merge <threshold>` | Group similar concepts before page generation using a cosine threshold from 0 to 1. |
+| `--semantic-finance` | Apply reporting-period, actual-versus-guidance, and business-versus-metric checks before automatic BGE edges are created. |
+| `--concept-merge-plan <path>` | Apply a source-scoped JSON merge plan manually. |
 | `--no-pages-limit` | Opt into extraction without the default requested 3–8 concepts per source, including zero concepts. Changing or removing this flag recompiles affected sources; see [Extraction without a requested page count](#extraction-without-a-requested-page-count). |
 | `--provider <name>` | Override `LLMWIKI_PROVIDER` for this compile only. Use `codex-agent` to delegate both compile phases to non-interactive `codex exec`. |
 | `--instructions <path>` | Read an explicit UTF-8 instruction file (maximum 64 KiB) and append it to the built-in compile instructions. Changing or omitting the file option regenerates affected pages. |
@@ -28,6 +31,31 @@ Run from your project root. If `sources/` is empty or doesn't exist yet, compile
 | `--no-sources-section` | Stop asking the model for a trailing `## Sources` section in generated pages. Provenance is unaffected: the `sources:` frontmatter and the inline `^[file.md:1-5]` citation markers are produced by the compiler and stay exactly as they are. Equivalent to setting `LLMWIKI_SOURCES_SECTION=off`. |
 | `--concurrency <n>` | Maximum LLM calls run in parallel during this compile, across both extraction and page generation. Wins over the `LLMWIKI_COMPILE_CONCURRENCY` environment variable; defaults to `5`. Values above `50` are clamped. |
 | `--verbose` | Print detailed per-step progress: source sizes, concept merge details, page char counts, embedding batch summary, and total compile time. Equivalent to setting `LLMWIKI_VERBOSE=1`. Quiet mode (`--json`) always wins over verbose. |
+
+## Semantic merge
+
+After grouping extracted concepts by slug, the compiler can compare title-and-summary embeddings with other concepts in the batch and with published concepts. Every pair across two groups must pass the threshold and any enabled scope checks. A matching published page keeps its slug. The writer receives the canonical title and contributing sources.
+
+With Ollama running locally, set up BGE-M3 once and compile in the Wiki project directory using your configured chat model:
+
+```bash
+ollama pull bge-m3
+export LLMWIKI_EMBEDDING_PROVIDER=ollama
+export LLMWIKI_EMBEDDING_MODEL=bge-m3
+llmwiki compile --semantic-merge 0.83 --semantic-finance --review
+```
+
+The 0.83 threshold comes from a financial-report experiment. Inspect candidate pages when choosing a threshold for another corpus. For financial reports, add `--semantic-finance` to the same command.
+
+Automatic extraction scores every title pair, applies scope rules before creating merge edges, and writes the complete audit to `.llmwiki/semantic-merge-report.json`. Each `pairEvaluations` item records its BGE score, threshold result, rule result, and whether it became a graph edge. Groups use complete-link clustering: every pair within a group must have an eligible edge, preventing an A–B–C bridge from merging A and C when their pair is ineligible. Only final applied groups are written to `.llmwiki/semantic-merge-plan.json`. Per-concept vectors are stored in `.llmwiki/concept-vector-*.json`; subsequent runs reuse vectors for matching model configuration and input text. To edit the applied groupings, copy the plan and adjust the aliases and source lists, then compile with the manual option:
+
+```bash
+cp .llmwiki/semantic-merge-plan.json selected-plan.json
+# Edit selected-plan.json before compiling.
+llmwiki compile --concept-merge-plan selected-plan.json --review
+```
+
+Both examples produce review candidates. Run `llmwiki eval --candidates` and inspect the drafts before approval.
 
 ## Extraction without a requested page count
 

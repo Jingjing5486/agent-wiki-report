@@ -4,6 +4,8 @@ import json
 import os
 import ssl
 import time
+from threading import Lock
+from uuid import uuid4
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,7 +18,7 @@ PROMPTS = Path(__file__).parent / "prompts"
 DEFAULTS = {"model": "deepseek-v4-pro", "base_url": "https://api.deepseek.com",
             "thinking": "disabled", "temperature": 0.0, "max_tokens": 12000,
             "timeout_seconds": 180, "max_input_chars": 160000, "unit_max_chars": 48000,
-            "unit_max_pages": 32, "max_topics_per_unit": 4, "repair_attempts": 1}
+            "unit_max_pages": 32, "max_topics_per_unit": 4, "repair_attempts": 1, "batch_size": 3}
 
 
 def load_key(path=None):
@@ -37,7 +39,7 @@ def validate_config(config):
     if unknown:
         raise ValueError("配置含未知字段；凭据只能通过环境变量或.env传入")
     for k in ("max_tokens", "timeout_seconds", "max_input_chars", "unit_max_chars",
-              "unit_max_pages", "max_topics_per_unit"):
+              "unit_max_pages", "max_topics_per_unit", "batch_size"):
         if type(config[k]) is not int or config[k] <= 0:
             raise ValueError(f"{k}必须为正整数")
     if type(config["repair_attempts"]) is not int or not 0 <= config["repair_attempts"] <= 2:
@@ -94,6 +96,7 @@ class Client:
     def __init__(self, output, provider, config, key=None, transport=None):
         self.output, self.provider, self.config = Path(output), provider, config
         self.transport = transport or (DeepSeek(config, key) if provider == "deepseek" else None)
+        self.counter_lock = Lock()
         self.cache_hits = 0
         self.system = (PROMPTS / "system.md").read_text()
 
@@ -106,13 +109,14 @@ class Client:
         if path.exists():
             value = read_json(path)["result"]
             validate(value)
-            self.cache_hits += 1
+            with self.counter_lock:
+                self.cache_hits += 1
             return value
         for attempt in range(self.config["repair_attempts"] + 1):
             if sum(len(m["content"]) for m in messages) > self.config["max_input_chars"]:
                 raise ValueError("请求超过max_input_chars；调小编译单元或提高上限，不会静默截断")
             print(f"[{self.provider}] {label}" + (f" 修复{attempt}" if attempt else ""), flush=True)
-            stamp = str(time.time_ns())
+            stamp = f"{time.time_ns()}-{uuid4().hex}"
             request_path = self.output / "requests" / f"{stamp}.json"
             record = {"created_at": now(), "task": task, "label": label, "cache_key": key,
                       "attempt": attempt, "messages": messages, "provider": self.provider}

@@ -197,7 +197,8 @@ export async function compileAndReportWith(
     // rather than only to the prompt builders further down.
     return await withRunSystemPolicy(options.systemPolicy, () =>
       withRunNoPagesLimit(options.noPagesLimit, () =>
-        withConceptMergePlan(options.conceptMergePlan, () => runCompilePipeline(steps, root, options))),
+        withConceptMergePlan(options.conceptMergePlan, () => runCompilePipeline(steps, root, options),
+          options.semanticMerge === undefined ? undefined : {root, threshold: options.semanticMerge, finance: !!options.semanticFinance})),
     );
   } finally {
     await steps.release(root);

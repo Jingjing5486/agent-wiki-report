@@ -30,12 +30,11 @@ import {
 import { buildExtractionSourceStates } from "./source-state.js";
 import { resolveCompileConcurrency } from "./concurrency.js";
 import { mergeExtractions } from "./extraction-merge.js";
-import { buildLinkTargets } from "./link-targets.js";
+import { buildConceptTargets } from "./link-targets.js";
 import { runExtractionPhases } from "./extraction-phase.js";
 import { reusableSourceFiles } from "./extraction-snapshot.js";
 import { generateMergedPage } from "./review-pipeline.js";
 import { printChangesSummary, reportSchemaStatus, summarizeCompile } from "./compile-report.js";
-import { isPolicyOff } from "../review/policy.js";
 import type { ReviewPolicy } from "../review/policy.js";
 import type { SchemaConfig } from "../schema/index.js";
 import * as output from "../utils/output.js";
@@ -197,14 +196,11 @@ const noLiveWrites: CommitLiveWrites = async () => ({ writtenPages: [], batchErr
 export async function generatePagesPhase(input: PageGenerationInput): Promise<PageGenerationResult> {
   const { access, extractions, schema, options, policy } = input;
   const concepts = mergeExtractions(extractions, input.frozenSlugs, input.reconciliationSlugs);
-  const linkTargets = await buildLinkTargets(access, concepts);
-  const merged = concepts.map((entry) => ({ ...entry, linkTargets }));
+  const targets = await buildConceptTargets(access, concepts);
+  const merged = concepts.map((entry) => ({ ...entry, targets }));
   // Build the per-source state snapshot once so each candidate can carry the
   // exact data needed to mark its sources compiled on approval.
-  const shouldBuildSourceStates = options.review || !isPolicyOff(policy);
-  const sourceStates = shouldBuildSourceStates
-    ? await buildExtractionSourceStates(access, extractions)
-    : {};
+  const sourceStates = await buildExtractionSourceStates(access, extractions);
   const limit = pLimit(input.concurrency);
   // Collect per-outcome errors and candidate info into the ordered outcomes array
   // AFTER Promise.all, then derive candidates/review by iterating outcomes in source order.

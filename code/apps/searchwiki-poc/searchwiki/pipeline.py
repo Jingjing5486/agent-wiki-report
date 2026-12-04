@@ -1,6 +1,6 @@
 """Compile a corpus into three layers with resumable, validated LLM calls."""
 
-import copy
+from .batches import compile_batches
 import os
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from .llm import Client, PROMPTS
 from .planning import include_cited_boundary_pages, make_tree, make_units, toc_context, validate_toc
 from .registry import Registry
 from .render import render
-from .schema import cite_pages, validate_joint, validate_synthesis
+from .schema import validate_synthesis
 from .validation import validate_build
 
 
@@ -83,6 +83,7 @@ def build(input_dir, output, provider, config, selected=(), resume=False, key=No
             write_json(path, doc["pages"])
             source_hashes[sid] = digest(path.read_bytes())
         write_json(output / "state/source-hashes.json", source_hashes)
+        jobs_by_source = []
         for position, (sid, doc) in enumerate(docs.items(), 1):
             print(f"文档 {position}/{len(docs)}：{doc['source']['source_name']}", flush=True)
             toc = client.ask("toc", toc_context(doc), lambda v: validate_toc(v, len(doc["pages"])), f"{sid}/toc")
@@ -91,37 +92,22 @@ def build(input_dir, output, provider, config, selected=(), resume=False, key=No
             result = {"source": doc["source"], "tree": tree, "section_paragraphs": {}, "units": []}
             write_json(output / "state/plans" / f"{sid}.json", {"tree": tree,
                        "units": [{"unit_id": u["unit_id"], "pages": [p["page"] for p in u["pages"]]} for u in units]})
+            compiled[sid] = result
+            jobs = []
             for unit in units:
-                payload = {"source_id": sid, "source_name": doc["source"]["source_name"],
-                           "sections": [{k: x[k] for k in ("id", "title", "start_page", "end_page")}
-                                        for x in tree if any(p["section_id"] == x["id"] for p in unit["pages"])],
-                           "pages": unit["pages"], "registry": registry.catalog(),
-                           "max_topics_per_unit": config["max_topics_per_unit"]}
-
-                def validate(value):
-                    validate_joint(value, payload)
-                    # Validate the entire registration transaction before caching it.
-                    probe = copy.deepcopy(registry)
-                    for action in value["topics"]:
-                        probe.register(action, sid, unit["unit_id"])
-                    return value
-
-                joint = client.ask("joint", payload, validate, f"{sid}/{unit['unit_id']}")
-                for summary in joint["summaries"]:
-                    result["section_paragraphs"].setdefault(summary["section_id"], []).extend(
-                        cite_pages(summary["paragraphs"], sid))
-                tids = [registry.register(a, sid, unit["unit_id"]) for a in joint["topics"]]
-                result["units"].append({"id": unit["unit_id"], "page_numbers": [p["page"] for p in unit["pages"]],
-                                        "topic_ids": tids})
-                write_json(output / "state/topics.json", registry.topics)
-                run.update(current_document=sid, current_unit=unit["unit_id"], updated_at=now(), usage=client.usage())
-                write_json(output / "run.json", run)
+                owners = {page["section_id"] for page in unit["pages"]}
+                sections = [{k: node[k] for k in ("id", "title", "start_page", "end_page")}
+                            for node in tree if node["id"] in owners]
+                jobs.append((sid, unit, sections, doc["source"]["source_name"]))
+            jobs_by_source.append(jobs)
+        registry = compile_batches(client, jobs_by_source, compiled, registry,
+                                   lambda r: write_json(output / "state/topics.json", r.topics))
+        for sid, result in compiled.items():
             include_cited_boundary_pages(result["tree"], result["section_paragraphs"])
             evidence = [p for group in result["section_paragraphs"].values() for p in group]
             result["overview"] = synthesize(client, "overview", evidence, f"{sid}/overview",
-                                             source_name=doc["source"]["source_name"])
-            compiled[sid] = result
-            write_json(output / "state/compiled.json", compiled)
+                                             source_name=result["source"]["source_name"])
+        write_json(output / "state/compiled.json", compiled)
         for tid, topic in registry.topics.items():
             evidence = [p for contribution in topic["contributions"] for p in contribution["paragraphs"]]
             topic["result"] = synthesize(client, "topic", evidence, f"topic/{topic['title']}",

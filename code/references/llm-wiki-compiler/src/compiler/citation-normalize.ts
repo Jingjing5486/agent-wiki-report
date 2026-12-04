@@ -13,7 +13,7 @@
  * and validate that repaired line references are within the source's range.
  */
 
-import { splitCitationMarker } from "../utils/markdown.js";
+import { INFERRED_PREFIX, splitCitationMarker, stripInferredPrefix } from "../utils/markdown.js";
 
 /** Regex matching `^[...]` citation markers — same pattern as the viewer uses. */
 const MARKER_PATTERN = /\^\[([^\]\n]+)\]/g;
@@ -86,27 +86,42 @@ function normalizeEntry(
   const trimmed = entry.trim();
   if (trimmed.length === 0) return null;
 
+  // `inferred:` is presentation, not part of the span. Strip it before parsing
+  // and put it back on every surviving repair.
+  const inferred = INFERRED_PREFIX.test(trimmed);
+  const body = inferred ? stripInferredPrefix(trimmed) : trimmed;
+  const keep = (value: string): string => inferred ? `inferred: ${value}` : value;
+
   // Split off the file token: everything before the first `:` or `#`.
-  const fileToken = trimmed.split(/[:#]/)[0].trim();
+  const fileToken = body.split(/[:#]/)[0].trim();
 
   // Case 1: valid filename — keep as-is.
-  if (sourceFiles.includes(fileToken)) return trimmed;
+  if (sourceFiles.includes(fileToken)) return keep(body);
 
   // Case 2: bare line reference — purely digits/range, no filename component.
-  if (BARE_LINE_RANGE_PATTERN.test(trimmed)) {
+  if (BARE_LINE_RANGE_PATTERN.test(body)) {
     // Single source: repair if the line is in range, drop if hallucinated.
     if (sourceFiles.length === 1) {
-      if (!rangeIsValid(trimmed, maxLine)) return null;
-      return `${sourceFiles[0]}:${trimmed}`;
+      if (!rangeIsValid(body, maxLine)) return null;
+      return keep(`${sourceFiles[0]}:${body}`);
     }
     // Multi-source: ambiguous — drop (can't know which source the LLM meant).
     return null;
   }
 
+  // Case 2b: sources are always markdown files, but a page written from a PDF
+  // report often appends `.pdf` (or repeats it: `reportpdf.pdf`). Repair only
+  // when the stripped stem names one of THIS page's own sources; otherwise the
+  // unknown name stays visible to provenance lint.
+  const asMarkdown = `${fileToken.replace(/(\.(md|markdown|pdf|txt))+$/i, "")}.md`;
+  if (sourceFiles.includes(asMarkdown)) {
+    return keep(`${asMarkdown}${body.slice(fileToken.length)}`);
+  }
+
   // Case 3: has an unknown filename component. Normal updates leave it for
   // downstream provenance lint. Clean rebuilds drop it so a removed source
   // cannot re-enter the reconciled page.
-  return dropUnknownSourceEntries ? null : trimmed;
+  return dropUnknownSourceEntries ? null : keep(body);
 }
 
 /**

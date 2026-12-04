@@ -4,6 +4,12 @@ from .planning import meaningful_outline
 
 
 def respond(task, payload):
+    if task == "merge":
+        from .registry import normalize
+        names = {normalize(t["title"]): t["id"] for t in payload["registry"]}
+        return {"assignments": [{"candidate_id": c["candidate_id"],
+                                 "target_id": names.setdefault(normalize(c["title"]), c["candidate_id"])}
+                                for c in payload["candidates"]]}
     if task == "toc":
         outline = meaningful_outline({"outline": payload["outline"], "page_count": payload["page_count"]})
         entries, seen = [], set()

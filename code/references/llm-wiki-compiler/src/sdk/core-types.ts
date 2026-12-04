@@ -254,6 +254,8 @@ export interface SdkCompileOptions {
    * way changing the output language does.
    */
   systemPolicy?: string;
+  semanticMerge?: number;
+  semanticFinance?: boolean;
   /**
    * Refresh semantic embeddings after compilation. Defaults to true.
    * False prevents embedding-provider calls and pending-embedding retries.

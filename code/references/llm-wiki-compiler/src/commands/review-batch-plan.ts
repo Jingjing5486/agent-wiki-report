@@ -29,6 +29,7 @@ import { rejectBatchRelationGates } from "./review-batch-gates.js";
 import { rejectSourceSnapshotConflicts } from "./review-batch-sources.js";
 import { targetUnchangedSincePropose } from "./review-target-precondition.js";
 import { genericPublicationRefusal, isValidatedAnswer } from "./review-publication.js";
+import { parseFrontmatter } from "../utils/markdown.js";
 
 /** One candidate and its validated mutations, linked to its output entry. */
 export interface PlannedReviewApproval {
@@ -93,8 +94,9 @@ export async function planReviewBatch(
   root: string,
   items: ReviewBatchItem[],
   results: ReviewBatchCandidateResult[],
+  options: { acceptConflicts?: boolean } = {},
 ): Promise<PlannedReviewApproval[]> {
-  return planReviewBatchWith(diskReviewBatchPlanSteps(root), items, results);
+  return planReviewBatchWith(diskReviewBatchPlanSteps(root), items, results, options);
 }
 
 /** {@link planReviewBatch} over {@link ReviewBatchPlanSteps}: THE ONE BODY. */
@@ -102,12 +104,13 @@ export async function planReviewBatchWith(
   steps: ReviewBatchPlanSteps,
   items: ReviewBatchItem[],
   results: ReviewBatchCandidateResult[],
+  options: { acceptConflicts?: boolean } = {},
 ): Promise<PlannedReviewApproval[]> {
   const approvals: PlannedReviewApproval[] = [];
   for (const [index, item] of items.entries()) {
     const result = results[index];
     if (result.status === "conflict") continue;
-    const approval = await planOneCandidate(steps, item, result);
+    const approval = await planOneCandidate(steps, item, result, options.acceptConflicts === true);
     if (approval) approvals.push(approval);
   }
   const ungated = await steps.relationGates(rejectTargetConflicts(approvals));
@@ -119,12 +122,17 @@ async function planOneCandidate(
   steps: ReviewBatchPlanSteps,
   item: ReviewBatchItem,
   result: ReviewBatchCandidateResult,
+  acceptConflicts: boolean,
 ): Promise<PlannedReviewApproval | null> {
   try {
     const candidate = await steps.readCandidate(item.id);
     if (!candidate) throw new CandidateValidationError("Candidate missing or malformed.");
     if (!candidateHashMatches(candidate, item.draftContentHash)) {
       throw new CandidateValidationError("Content hash missing or stale; re-review required.");
+    }
+    const { meta } = parseFrontmatter(candidate.body);
+    if (!acceptConflicts && Array.isArray(meta.factConflicts) && meta.factConflicts.length > 0) {
+      throw new CandidateValidationError("Unresolved fact conflicts; review them, then pass --accept-conflicts to approve structurally.");
     }
     await checkBatchPublication(steps, candidate);
     const planned = candidate.targetEntityType

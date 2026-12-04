@@ -40,6 +40,20 @@ Both forms identify the same span: lines 42 through 58 (inclusive) of `architect
   Claim-level citations are tracked by `llmwiki eval` as the `claim_level_citation_rate` metric: the fraction of all citations in the wiki that pin to a specific line range rather than a whole file. Higher rates mean tighter, more verifiable provenance. You can set a minimum threshold in `.llmwiki/eval/thresholds.yaml`.
 </Tip>
 
+## Inferred Citations
+
+When a paragraph is your own inference over several source passages, keep the
+provenance explicit with the `inferred:` prefix. The listed spans are the
+evidence the inference is based on:
+
+```markdown
+The two reports together imply a capacity ramp in 2H26. ^[inferred: report-a.md:12-18, report-b.md:44-51]
+```
+
+The prefix is stripped before the filename is resolved, so every entry follows
+the same `file.md:N-M` grammar and is validated by `lint` like any other
+citation. A bare `^[inferred]` with no spans is not a usable citation.
+
 ## How `llmwiki lint` Validates Citations
 
 `llmwiki lint` validates every citation marker in every compiled page. It checks for four categories of problems:

@@ -169,14 +169,42 @@ export function extractCitations(body: string): string[] {
  * @param body - The markdown body text to parse.
  * @returns Array of ClaimCitation objects in document order.
  */
+/**
+ * Prefix marking a paragraph as an inference over the listed spans:
+ * `^[inferred: source.md:1-2, other.md:3-4]`. The prefix is presentation, not
+ * part of the span; every reader strips it before parsing filenames.
+ */
+export const INFERRED_PREFIX = /^inferred\s*:\s*/i;
+
+/**
+ * Strip the optional `inferred:` prefix from a citation marker interior or a
+ * single entry. Idempotent; returns the input unchanged when absent.
+ */
+export function stripInferredPrefix(value: string): string {
+  return value.replace(INFERRED_PREFIX, "");
+}
+
+/**
+ * Extract claim-level citations from a markdown body. Each `^[...]` marker
+ * becomes one `ClaimCitation`; comma-separated entries inside a single marker
+ * become multiple spans on that citation. Entries that fail to parse against
+ * the span grammar are returned as bare-file spans so callers can still tell
+ * the marker was present (the linter inspects `raw` to flag malformed forms).
+ * A leading `inferred:` marks the claim as an inference over the spans.
+ * @param body - The markdown body text to parse.
+ * @returns Array of ClaimCitation objects in document order.
+ */
 export function extractClaimCitations(body: string): ClaimCitation[] {
   const citations: ClaimCitation[] = [];
   let match: RegExpExecArray | null;
   CITATION_MARKER_PATTERN.lastIndex = 0;
   while ((match = CITATION_MARKER_PATTERN.exec(body)) !== null) {
     const raw = match[1];
-    const spans = parseCitationEntries(raw);
-    if (spans.length > 0) citations.push({ raw, spans });
+    const inferred = INFERRED_PREFIX.test(raw);
+    const spans = parseCitationEntries(inferred ? stripInferredPrefix(raw) : raw);
+    if (spans.length > 0) {
+      citations.push(inferred ? { raw, spans, inferred: true } : { raw, spans });
+    }
   }
   return citations;
 }
@@ -268,7 +296,7 @@ function isValidLineRange(start: number, end: number): boolean {
  * Used by the linter to flag broken claim-level provenance markers.
  */
 export function isMalformedCitationEntry(entry: string): boolean {
-  const trimmed = entry.trim();
+  const trimmed = stripInferredPrefix(entry.trim());
   if (trimmed.length === 0) return true;
   if (!trimmed.includes(":") && !trimmed.includes("#")) return false;
   return parseCitationLineRanges(trimmed) === null;
