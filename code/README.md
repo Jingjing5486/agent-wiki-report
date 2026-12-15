@@ -1,9 +1,11 @@
 # Agent Wiki project code
 
-This folder contains the project-owned SearchWiki and wiki-demo applications, plus the RAPTOR experiment driver and its upstream implementation snapshot (MIT license retained). Runtime outputs, prepared source corpora, PDF files, virtual environments, API-key files, and local run logs are intentionally excluded. The llm-wiki-compiler reference remains available at https://github.com/atomicstrata/llm-wiki-compiler.
+[带统计的端到端运行指南](tools/wiki-profiler/README.md) · [六组指标](../docs/wiki-compiler-metrics.md) · [基线](../docs/benchmarks/data2-baseline.md)
 
 ## Layout
 
+- [tools/wiki-profiler/](tools/wiki-profiler/README.md) — 前置检查、PDF 编译、审核发布与成本报告。
+- [references/llm-wiki-compiler/](references/llm-wiki-compiler/README.md) — 本分支编译器源码及原始脚本。[上游项目](https://github.com/atomicstrata/llm-wiki-compiler)
 - `apps/searchwiki-poc/`: SearchWiki pipeline, prompts, configuration templates, tests, and project docs.
 - `apps/wiki-demo/`: Wiki generation demo, prompts, tools, configuration templates, tests, and project docs.
 - `references/raptor-data-demo/`: RAPTOR experiment runner and tree renderer. It expects the prepared corpus and API credentials to be supplied locally.

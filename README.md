@@ -2,6 +2,12 @@
 
 本仓库包含工作流报告、项目源码和参考实现。[工作流报告](./llm-wiki-compiler-workflow.html) · [代码目录](./code/README.md) · [发布副本说明](./README.txt)
 
+## 端到端运行与成本统计
+
+[安装、前置检查、PDF 转 Wiki 和查看报告](code/tools/wiki-profiler/README.md) · [指标定义](docs/wiki-compiler-metrics.md) · [10 篇实测](docs/benchmarks/data2-baseline.md)
+
+完成配置后从仓库根目录执行 `bash code/tools/wiki-profiler/run-e2e.sh --input "/PDF目录" --sample 20 --concurrency 5`。每次新建 Wiki 并自动输出耗时、用量和重写报告。
+
 ## 从资料文件夹生成 Wiki
 
 以下命令适用于 Bash 或 zsh。先在仓库根目录构建本项目的编译器，需要 Node.js 24 或更高版本。后续命令在同一个终端执行。
