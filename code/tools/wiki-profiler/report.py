@@ -10,6 +10,8 @@ import json
 import pathlib
 import statistics
 import sys
+import math
+import datetime
 
 
 def read_json(file, default=None):
@@ -21,6 +23,7 @@ def write_table(folder, name, rows):
     """Emit UTF-8 BOM CSV files usable in Excel, retaining null as a blank cell."""
     (folder / (name + '.json')).write_text(json.dumps(rows, ensure_ascii=False, indent=2))
     if not rows:
+        (folder / (name + '.csv')).write_text('')
         return
     fields = list(dict.fromkeys(k for row in rows for k in row))
     with (folder / (name + '.csv')).open('w', encoding='utf-8-sig', newline='') as handle:
@@ -46,12 +49,24 @@ class Trace:
     """Index parent relationships so concurrent requests retain correct ownership."""
     def __init__(self, root):
         self.root = root
-        file = root / 'events.jsonl'
+        file = (root / 'logs' if (root / 'logs/events.jsonl').exists() else root) / 'events.jsonl'
+        if not file.exists():
+            raise FileNotFoundError(file)
         self.events = [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
         self.starts = {e['spanId']: e for e in self.events if e['type'] == 'start'}
         self.ends = {e['spanId']: e for e in self.events if e['type'] == 'end'}
         self.usage = list({e['eventId']: e for e in self.events if e['type'] == 'usage'}.values())
         self.chain_cache = {}
+        self.index = collections.defaultdict(list)
+        for e in self.events:
+            key = e['stage'] if e['type'] == 'start' else e['type']
+            if key not in ('usage', 'http', 'validation-failure', 'llm.logical', 'api.provider'):
+                continue
+            for parent in self.chain(e):
+                self.index[parent['spanId'], key].append(e)
+
+    def children(self, parent, kind):
+        return self.index[parent['spanId'], kind]
 
     def chain(self, event):
         """Include the event's span and all enclosing spans, nearest first."""
@@ -71,8 +86,8 @@ class Trace:
     def metrics(self, span):
         """One task's elapsed time and inclusive provider usage."""
         end = self.ends.get(span['spanId'], {})
-        descendants = [e for e in self.usage if self.under(e, span)]
-        http = [e for e in self.events if e['type'] == 'http' and self.under(e, span)]
+        descendants = self.children(span, 'usage')
+        http = self.children(span, 'http')
         return {'stage': span['stage'], 'spanId': span['spanId'], 'startedAt': span['at'],
                 'wall_seconds': round(end['ms'] / 1000, 4) if 'ms' in end else None,
                 'ok': end.get('ok'), 'http_requests': len(http),
@@ -90,7 +105,7 @@ def request_rows(trace):
         if s['stage'] != 'llm.logical':
             continue
         chain = trace.chain(s)
-        providers = [e for e in trace.starts.values() if e['stage'] == 'api.provider' and trace.under(e, s)]
+        providers = trace.children(s, 'api.provider')
         role = next((x['stage'] for x in chain if x['stage'] in ['write.feedback', 'judge.claim', 'extract.source']), 'other')
         rows.append({**trace.metrics(s), 'role': role, 'attempt': s['ordinal'],
                      'source': s.get('source'), 'concept': s.get('concept'), 'evalPage': s.get('evalPage'),
@@ -105,19 +120,22 @@ def request_rows(trace):
 def concept_rows(trace, selection):
     """Separate writer retries from downstream semantic holds and their actual rewrite count."""
     by_target = {s['target'].removeprefix('concepts/'): s for s in selection}
+    judges = collections.defaultdict(list)
+    for event in trace.starts.values():
+        if event['stage']=='judge.claim' and event.get('evalPage','').startswith('candidate:'):
+            judges[event['evalPage'].split('@')[0].removeprefix('candidate:')].append(event)
     rows = []
     for s in trace.starts.values():
         if s['stage'] != 'write.page':
             continue
-        logical = [e for e in trace.starts.values() if e['stage'] == 'llm.logical' and trace.under(e, s)]
+        logical = trace.children(s, 'llm.logical')
         first, extra = logical[:1], logical[1:]
-        extra_usage = [e for e in trace.usage if any(trace.under(e, a) for a in extra)]
-        validations = [e for e in trace.events if e['type'] == 'validation-failure' and trace.under(e, s)]
+        extra_usage = [e for a in extra for e in trace.children(a, 'usage')]
+        validations = trace.children(s, 'validation-failure')
         chosen = by_target.get(s.get('concept'), {})
         candidate_id = trace.ends.get(s['spanId'], {}).get('candidateId') or chosen.get('id')
-        judge_spans = [e for e in trace.starts.values() if e['stage'] == 'judge.claim'
-                       and candidate_id and e.get('evalPage', '').startswith('candidate:' + candidate_id + '@')]
-        judge_usage = [e for e in trace.usage if any(trace.under(e, j) for j in judge_spans)]
+        judge_spans = judges.get(candidate_id, [])
+        judge_usage = [e for j in judge_spans for e in trace.children(j, 'usage')]
         rows.append({'concept': s.get('concept'), 'title': s.get('title'), 'sources': s.get('sources'),
                      **trace.metrics(s), 'writer_attempts': len(logical), 'writer_retries': max(0, len(logical) - 1),
                      'first_attempt_seconds': trace.sum_ms(first), 'extra_writer_seconds': trace.sum_ms(extra),
@@ -140,7 +158,7 @@ def source_rows(trace):
     for s in trace.starts.values():
         if s['stage'] != 'extract.source':
             continue
-        calls = [e for e in trace.starts.values() if e['stage'] == 'llm.logical' and trace.under(e, s)]
+        calls = trace.children(s, 'llm.logical')
         rows.append({'source': s.get('source'), **trace.metrics(s),
                      'concept_count': trace.ends.get(s['spanId'], {}).get('conceptCount'),
                      'extraction_failed': trace.ends.get(s['spanId'], {}).get('failed'),
@@ -182,15 +200,29 @@ def html_table(rows, columns):
     return '<table><thead><tr>' + header + '</tr></thead><tbody>' + body + '</tbody></table>'
 
 
+def overview(text):
+    # Only the headings and tables generated below are supported.
+    blocks = []
+    for block in text.split('\n\n'):
+        lines = block.splitlines()
+        if block.startswith('|'):
+            keys = lines[0].strip('|').split('|')
+            blocks.append(html_table([dict(zip(keys, row.strip('|').split('|'))) for row in lines[2:]], keys))
+        elif block.startswith('## '):
+            blocks.append('<h2>' + html.escape(block[3:]) + '</h2>')
+        elif not block.startswith('# '):
+            blocks.append('<p>' + '<br>'.join(map(html.escape, lines)) + '</p>')
+    return ''.join(blocks)
+
+
 def html_report(folder, summary, stages, sources, concepts):
     """Produce a standalone Chinese report, no CDN or external resource required."""
-    sections = [('<h1>data2 编译耗时与 Token 基线</h1><p>状态：' + html.escape(summary['result']['status']) + '</p>'),
+    sections = [('<h1>Wiki 编译耗时与 Token</h1><p>状态：' + html.escape(summary['result']['status']) + '</p>'),
                 '<p>下载：<a href="stages.csv">阶段统计</a> · <a href="sources.csv">Source 抽取</a> · '
                 '<a href="concepts.csv">Concept 写页与重试</a> · <a href="llm-calls.csv">逐次大模型调用</a> · '
                 '<a href="api-attempts.csv">API 尝试</a> · <a href="models.csv">按模型汇总</a></p>',
                 '<p>Token 为接口实报。阶段有嵌套、任务有并行，耗时不可直接相加。未抽样不代表通过语义验证。</p>',
-                '<p>配置：publication-updated；10 份 PDF；rough 文本层解析；DeepSeek V4 Pro；并发 5；输出上限 4096；'
-                'bge-m3；语义合并阈值 0.83；candidate 和 live full eval 各抽样 20 条。未运行 vision OCR。</p>',
+                overview((folder / 'summary.md').read_text()),
                 '<h2>运行结果与主要发现</h2><pre>' + html.escape(json.dumps(summary.get('findings', {}), ensure_ascii=False, indent=2)) + '</pre>',
                 '<h2>总消耗</h2>', html_table([summary['total']], ['usage_receipts', 'inputTokens', 'outputTokens',
                  'inputTokens_unknown_receipts', 'outputTokens_unknown_receipts']),
@@ -237,6 +269,131 @@ def publication_rows(root):
     return rows
 
 
+def fee(receipts, pricing, band):
+    if not receipts:
+        return None
+    amount = 0
+    for r in receipts:
+        rates = pricing['models'].get(r['model'], {}).get(band)
+        i, h, o = (r.get(k) for k in ('inputTokens', 'cacheReadTokens', 'outputTokens'))
+        if not rates or None in (i, h, o) or not 0 <= h <= i:
+            return None
+        amount += h*rates['cachedInput'] + (i-h)*rates['uncachedInput'] + o*rates['output']
+    return amount / pricing['unit']
+
+
+def summarize(trace, summary, stages, sources, concepts, calls, folder):
+    meta = read_json(trace.root / 'manifest.json', {})
+    prices = trace.root / 'pricing.json'
+    pricing = read_json(prices if prices.exists() else pathlib.Path(__file__).parent / 'config/pricing.json')
+    def fmt(x):
+        return '未知' if x is None else (f'{x:,.0f}' if x == int(x) else f'{x:,.4f}')
+    def ratio(a, b):
+        return f'{a/b:.1%}' if b and a is not None else '—'
+    def cost(rows, band='offPeak'):
+        values = [r[band] for r in rows]
+        return sum(values) if values and None not in values else None
+    for row in sources + concepts + calls:
+        events = trace.index[row['spanId'], 'usage']
+        for band in ['offPeak', 'peak']:
+            row[band] = fee(events, pricing, band)
+    writers = [r for r in calls if r['role'] == 'write.feedback']
+    retries = [r for r in writers if r['attempt'] > 1]
+    issues = {(r['concept'], n+2): '+'.join(sorted(set(codes)))
+              for r in concepts for n, codes in enumerate(r['issue_codes'])}
+    groups = collections.defaultdict(list)
+    for r in retries:
+        groups[issues.get((r['concept'], r['attempt']), 'unknown')].append(r)
+    def tokens(rows, field):
+        vals = [r[field] for r in rows]
+        return sum(vals) if None not in vals and not any(r[field+'_unknown_receipts'] for r in rows) else None
+    def total(rows):
+        pair = [tokens(rows,k) for k in ('inputTokens','outputTokens')]
+        return sum(pair) if None not in pair else None
+    def seconds(rows):
+        def start(r):
+            return datetime.datetime.fromisoformat(r['startedAt'].replace('Z','+00:00')).timestamp()
+        if rows and all(r['wall_seconds'] is not None for r in rows):
+            return max(start(r)+r['wall_seconds'] for r in rows)-min(start(r) for r in rows)
+    elapsed = next((s['wall_seconds'] for s in stages if s['stage']=='run'), None)
+    result = summary['result']
+    count = len(meta.get('inputs', sources))
+    complete = result['status']=='completed'
+    summary['balanced'] = (summary['receipt_ids_match'] and summary['receipt_totals_match']
+        and not summary['unassigned_or_multiply_assigned_usage'] and trace.starts.keys()==trace.ends.keys()
+        and all(c['usage_receipts'] for c in calls))
+    lines = ['# Wiki 编译统计', '', f"{result['status']} · {count} PDF · {meta.get('model')} · 并发 {meta.get('concurrency')} · 每轮抽检上限 {meta.get('fullSample')}",
+             f"候选 {result.get('candidates')} / 发布 {result.get('published')} / 留审 {result.get('held')} / LLM 调用 {len(calls)}",
+             f"用量与事件核对 {summary['balanced']} · 价格版本 {pricing['version']} · 仅估算 LLM 空闲和高峰两种情景（元），缺少用量或单价时显示未知。",
+             '', '## 1. 单位产出成本', '', '|任务|秒|输入|输出|空闲价|高峰价|','|---|---:|---:|---:|---:|---:|']
+    costs = []
+    def add(label, rows, duration, divisor=1):
+        if not rows or not divisor:
+            return
+        values = [duration,tokens(rows,'inputTokens'),tokens(rows,'outputTokens'),cost(rows),cost(rows,'peak')]
+        values = [x/divisor if x is not None else None for x in values]
+        costs.append(dict(zip(['task','seconds','input','output','offPeak','peak'],[label]+values)))
+        lines.append('|'+label+'|'+'|'.join(fmt(x) for x in values)+'|')
+    for label, rows in [('抽取',sources),('写页',concepts)]:
+        if rows:
+            durations = [r['wall_seconds'] for r in rows]
+            add(label+' 1 项均值',rows,sum(durations) if None not in durations else None,len(rows))
+        if len(rows)>=10:
+            add(label+' 最先启动 10 项',rows[:10],seconds(rows[:10]))
+    add('全流程',calls,elapsed)
+    add('每发布页分摊',calls,elapsed,result.get('published'))
+    write_table(folder,'cost-analysis',costs)
+    scale = []
+    if complete and count and elapsed and calls:
+        lines.extend(['','按本批吞吐、缓存和抽检密度线性推演，单库扩展未测。','','|篇数|小时|空闲价|高峰价|','|---|---:|---:|---:|'])
+        for n in (100,1000,10000):
+            row = {'sources':n,'hours':elapsed*n/count/3600}
+            for k, v in [('offPeak',cost(calls)),('peak',cost(calls,'peak')),('input',tokens(calls,'inputTokens')),('output',tokens(calls,'outputTokens'))]:
+                row[k] = v*n/count if v is not None else None
+            scale.append(row)
+            lines.append(f"|{n}|{row['hours']:.2f}|{fmt(row['offPeak'])}|{fmt(row['peak'])}|")
+    write_table(folder,'scale-estimation',scale)
+    retried = sum(r['writer_retries']>0 for r in concepts)
+    first = sum(r['writer_attempts']==1 and r['ok'] and not r['generation_failed'] for r in concepts)
+    lines += ['', '## 2. 重写成本', '',
+        f"首次写成 {ratio(first,len(concepts))}，重写 {retried}/{len(concepts)} 页（{ratio(retried,len(concepts))}），额外 {len(retries)} 次调用。",
+        f"占写页 token {ratio(total(retries),total(writers))}，占写页空闲价费用 {ratio(cost(retries) if retries else 0,cost(writers))}。",
+        '', '|原因|次数|占比|额外 token|空闲价|','|---|---:|---:|---:|---:|']
+    reasons = []
+    for reason, group in sorted(groups.items(),key=lambda item:-len(item[1])):
+        share = ratio(len(group),len(retries))
+        reasons.append(dict(reason=reason,count=len(group),share=share,tokens=total(group),offPeak=cost(group)))
+        lines.append(f'|{reason}|{len(group)}|{share}|{total(group)}|{fmt(cost(group))}|')
+    write_table(folder,'retry-analysis',reasons)
+    coverage = summary['findings']['候选评估抽样'] or {}
+    live = summary['findings']['live抽样结果']
+    lines += ['', '## 3. 语义检查覆盖', '',
+              f"候选 {coverage.get('judgedClaims')}/{coverage.get('eligibleClaims')}，发布后 {live['sampledCount']}/{live['totalCitations']}，发布后样本均分 {live['meanScore']}。未抽样不代表通过。",
+              '', '## 4. 吞吐与延迟', '']
+    if elapsed and complete:
+        lines.append(f"每小时折算 {count*3600/elapsed:.1f} 篇，发布 {result['published']*3600/elapsed:.1f} 页。")
+    lines += ['', '|任务|样本数|P50 秒|P95 秒|峰值并发|','|---|---:|---:|---:|---:|']
+    concurrency = []
+    for stage, rows in [('extract.source',sources),('write.page',concepts),('llm.logical',calls),
+                        ('judge.claim',[trace.metrics(s) for s in trace.starts.values() if s['stage']=='judge.claim'])]:
+        d = sorted(r['wall_seconds'] for r in rows if r['wall_seconds'] is not None)
+        if not d:
+            continue
+        active = peak = 0
+        for e in trace.events:
+            if e.get('stage') == stage:
+                active += (e['type']=='start')-(e['type']=='end')
+                peak = max(peak,active)
+        median, p95 = statistics.median(d),d[math.ceil(len(d)*.95)-1]
+        concurrency.append(dict(stage=stage,peak=peak,median=median,p95=p95))
+        lines.append(f'|{stage}|{len(d)}|{median:.2f}|{p95:.2f}|{peak}|')
+    write_table(folder,'concurrency',concurrency)
+    lines += ['', '## 5. 增量更新', '', '本次新建 Wiki，未测增量。', '', '## 6. 并发、资源与恢复', '',
+              f"各阶段峰值见上表。编译配置上限 50。HTTP 异常 {summary['http_error_requests_without_reported_usage']} 次。排队、内存峰值和恢复成本未测。"]
+    summary.update(costs=costs,concurrency=concurrency,retryAnalysis=reasons,projections=scale)
+    (folder/'summary.md').write_text('\n'.join(lines)+'\n', encoding='utf8')
+
+
 def main(root):
     """Refresh all reports, including while the model pipeline is still running."""
     trace = Trace(root)
@@ -257,12 +414,18 @@ def main(root):
                  for s in trace.starts.values() if s['stage'] == 'api.provider']
     summary = aggregate(trace, stages, sources, concepts, root)
     summary['findings'] = findings(trace, sources, concepts, root)
+    summarize(trace, summary, stages, sources, concepts, calls, folder)
     for name, rows in [('stages', stages), ('ingestion', ingestion), ('sources', sources), ('concepts', concepts),
                        ('llm-calls', calls), ('api-attempts', providers), ('models', summary['by_model']),
                        ('publication-stages', publication_rows(root))]:
         write_table(folder, name, rows)
     (folder / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     html_report(folder, summary, stages, sources, concepts)
+    if summary['result']['status']=='completed' and not summary['balanced']:
+        raise SystemExit('Incomplete usage or span accounting, inspect statistics/summary.json')
+    print('Report:', folder / 'report.html')
+    print('Summary:', folder / 'summary.md')
+    print('Wiki:', root / 'wiki-project/wiki/index.md')
     print(json.dumps({'status': summary['result']['status'], 'sources': len(sources), 'concepts': len(concepts),
                       'totals': summary['total'], 'receipt_totals_match': summary['receipt_totals_match']}, ensure_ascii=False))
 
