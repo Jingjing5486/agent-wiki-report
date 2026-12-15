@@ -6,3 +6,6 @@
 **/.llm-wiki/
 **/embeddings.json
 **/concept-vector-*.json
+
+# Wiki profiler output
+/runs/

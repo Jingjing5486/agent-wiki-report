@@ -1,0 +1,12 @@
+{
+  "currency": "CNY",
+  "unit": 1000000,
+  "version": "2026-12-15",
+  "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+  "models": {
+    "deepseek-v4-pro": {
+      "offPeak": {"cachedInput": 0.15, "uncachedInput": 4.5, "output": 13.5},
+      "peak": {"cachedInput": 0.30, "uncachedInput": 9, "output": 27}
+    }
+  }
+}
