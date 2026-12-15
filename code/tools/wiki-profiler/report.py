@@ -315,10 +315,11 @@ def summarize(trace, summary, stages, sources, concepts, calls, folder):
             return datetime.datetime.fromisoformat(r['startedAt'].replace('Z','+00:00')).timestamp()
         if rows and all(r['wall_seconds'] is not None for r in rows):
             return max(start(r)+r['wall_seconds'] for r in rows)-min(start(r) for r in rows)
-    elapsed = next((s['wall_seconds'] for s in stages if s['stage']=='run'), None)
+    segments = [s['wall_seconds'] for s in stages if s['stage'] in ('run','review-resume')]
+    elapsed = sum(segments) if segments and None not in segments else None
     result = summary['result']
     count = len(meta.get('inputs', sources))
-    complete = result['status']=='completed'
+    complete = result['status'] in ('completed','partial')
     summary['balanced'] = (summary['receipt_ids_match'] and summary['receipt_totals_match']
         and not summary['unassigned_or_multiply_assigned_usage'] and trace.starts.keys()==trace.ends.keys()
         and all(c['usage_receipts'] for c in calls))
@@ -344,7 +345,7 @@ def summarize(trace, summary, stages, sources, concepts, calls, folder):
     add('每发布页分摊',calls,elapsed,result.get('published'))
     write_table(folder,'cost-analysis',costs)
     scale = []
-    if complete and count and elapsed and calls:
+    if complete and count and elapsed and calls and meta.get('freshWiki', True):
         lines.extend(['','按本批吞吐、缓存和抽检密度线性推演，单库扩展未测。','','|篇数|小时|空闲价|高峰价|','|---|---:|---:|---:|'])
         for n in (100,1000,10000):
             row = {'sources':n,'hours':elapsed*n/count/3600}
@@ -390,6 +391,13 @@ def summarize(trace, summary, stages, sources, concepts, calls, folder):
     write_table(folder,'concurrency',concurrency)
     lines += ['', '## 5. 增量更新', '', '本次新建 Wiki，未测增量。', '', '## 6. 并发、资源与恢复', '',
               f"各阶段峰值见上表。编译配置上限 50。HTTP 异常 {summary['http_error_requests_without_reported_usage']} 次。排队、内存峰值和恢复成本未测。"]
+    if not meta.get('freshWiki', True):
+        lines[2] += ' · 新增输入批次'
+        if len(segments)>1:
+            lines.append('耗时为多段执行的累计时间，排除中断间隔。')
+        from diff import incremental
+        pos = lines.index('## 5. 增量更新')+2
+        lines[pos:pos+1] = incremental(trace,summary,sources,concepts,calls,write_table) if complete else ['本次未完成，检查错误日志。']
     summary.update(costs=costs,concurrency=concurrency,retryAnalysis=reasons,projections=scale)
     (folder/'summary.md').write_text('\n'.join(lines)+'\n', encoding='utf8')
 
@@ -401,7 +409,7 @@ def main(root):
     folder.mkdir(exist_ok=True)
     selection = read_json(root / 'reports/selection.json', [])
     stages = [trace.metrics(s) for s in trace.starts.values()
-              if s['stage'] == 'run' or s['stage'].startswith(('phase.', 'compile.', 'finalize.', 'semantic.'))]
+              if s['stage'] in ('run','review-resume') or s['stage'].startswith(('phase.', 'compile.', 'finalize.', 'semantic.'))]
     sources, concepts, calls = source_rows(trace), concept_rows(trace, selection), request_rows(trace)
     ingested = read_json(root / 'reports/ingest.json', [])
     source_inputs = {item['filename']: item for item in ingested}
@@ -421,7 +429,7 @@ def main(root):
         write_table(folder, name, rows)
     (folder / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     html_report(folder, summary, stages, sources, concepts)
-    if summary['result']['status']=='completed' and not summary['balanced']:
+    if summary['result']['status'] in ('completed','partial') and not summary['balanced']:
         raise SystemExit('Incomplete usage or span accounting, inspect statistics/summary.json')
     print('Report:', folder / 'report.html')
     print('Summary:', folder / 'summary.md')

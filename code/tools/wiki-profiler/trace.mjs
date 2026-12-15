@@ -71,3 +71,5 @@ export function installFetchTrace() {
     }
   };
 }
+
+export {guardSource, newOnly, attachOwners} from './incremental.mjs';

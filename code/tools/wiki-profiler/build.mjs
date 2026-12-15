@@ -45,6 +45,19 @@ function instrument(ts, file, source, audit) {
   };
   visit(ast);
   for (const [offset, text] of edits.sort((a, b) => b[0] - a[0])) source = source.slice(0, offset) + text + source.slice(offset);
+  function hook(anchor, replacement) {
+    if (source.split(anchor).length !== 2) throw new Error('Missing or ambiguous hook: '+anchor);
+    source = source.replace(anchor,replacement);
+  }
+  if (file === 'compiler/compile-phases.ts') {
+    hook('applyChangeFilter(detected, options.changeFilter)', '__profile.newOnly(applyChangeFilter(detected, options.changeFilter))');
+  }
+  if (file === 'compiler/extraction-phase.ts') {
+    hook('const sourcePath = path.join(SOURCES_DIR, sourceFile);',
+      '__profile.guardSource(sourceFile); const sourcePath = path.join(SOURCES_DIR, sourceFile);');
+    hook('const lateAffected = findLateAffectedSources(',
+      'const cachedOwners = await __profile.attachOwners(extractions, access); if (cachedOwners) return cachedOwners; const lateAffected = findLateAffectedSources(');
+  }
   if (file === 'providers/usage.ts') {
     source = source.replace('const event = { version: 1,', 'const event = { ...__profile.context(), version: 1,');
     source = source.replace('publishReceipt(process.env.LLMWIKI_USAGE_DIRECTORY!', '__profile.event("usage", event);\n    publishReceipt(process.env.LLMWIKI_USAGE_DIRECTORY!');
@@ -70,6 +83,7 @@ export async function buildProfile(repo, output) {
   const audit = [];
   const hashes = {};
   const exports = [
+    ['slugify, parseFrontmatter', 'utils/markdown.ts'],
     ['createWikiCore as createWiki', 'sdk/core.ts'],
     ['evaluateCandidates', 'eval/candidates.ts'],
     ['approveReviewBatch', 'commands/review-approve-batch.ts'],

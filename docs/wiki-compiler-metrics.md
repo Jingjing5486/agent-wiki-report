@@ -15,7 +15,7 @@
 | 重写 | 多次尝试页数 ÷ 写页数。额外调用按上一轮失败归因，同一轮多类问题合并计一次 | retry-analysis.csv |
 | 检查覆盖 | 实际评判条数 ÷ 可评条数，候选和发布后分别统计 | summary.md |
 | 吞吐 | 完成量 ÷ 批次小时数。单项 P50 取中位数，P95 取升序第 ⌈0.95N⌉ 项 | concurrency.csv |
-| 增量 | 需另测变更一篇触发的旧页重写量、更新延迟和费用 | 新建模式未测 |
+| 增量 | 新增批次的旧来源重抽、缓存参与、旧页写入和最终变化分别统计 | [增量基线](benchmarks/data2-incremental-3.md) |
 | 并发与恢复 | 按事件顺序统计开始未结束任务的峰值。排队、资源峰值与故障恢复未测 | concurrency.csv |
 
 全程从导入到 live eval，不含预检、构建和报告生成。并行任务时间不能相加。规模表按原批次比例外推。价格配置见 [pricing.json](../code/tools/wiki-profiler/config/pricing.json)。

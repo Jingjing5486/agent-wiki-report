@@ -96,3 +96,25 @@ python3 code/tools/wiki-profiler/report.py "$RUN_DIR"
 - 仅持有历史 data2 日志时可运行 `python3 code/tools/wiki-profiler/tests/test-report.py "$RUN_DIR"` 核对固定基线。该测试只适用原始 10 篇历史记录，不适用于新生成的数据。
 
 [六组指标](../../../docs/wiki-compiler-metrics.md) · [data2 基线](../../../docs/benchmarks/data2-baseline.md)
+
+## 6. 增量实验（只新增来源）
+
+在已完成首次安装和模型配置的仓库根目录操作。cur 指向上次完整的 wiki-project，包含 sources、wiki、.llmwiki，运行期间保持静止。脚本完整复制到新的 RUN_DIR/wiki-project（nxt），不会把结果写回 cur。不要把输出路径放在 cur 内。
+
+```bash
+CUR="/替换为历史运行目录/wiki-project"
+ADD="/替换为只包含新PDF的目录"
+bash code/tools/wiki-profiler/preflight.sh --base-wiki "$CUR" --input "$ADD"
+bash code/tools/wiki-profiler/run-e2e.sh \
+  --base-wiki "$CUR" --input "$ADD" --output "$PWD/runs" \
+  --name incremental --sample 20 --concurrency 5 --review-partial
+```
+
+两个命令都可以另加 --env-file 指向已有配置。预检不调用付费模型。正式运行在导入之后核对新增文件，禁止把旧来源发送给抽取模型。只支持新增，拒绝覆盖、缺少已登记概念、无效证据或失效来源哈希。若旧项目只有 Markdown 成品且缺失来源和状态，不能作为基线。
+
+- 抽取只处理新增来源。自动语义合并仍使用旧正式页。命中相同 canonical slug 后，从已验证的页面元数据重建概念归属与证据范围，把旧原文交给原生写页流程。历史待审目标仅同名匹配，不能把候选正文当事实。该缓存是合并后的概念快照，未保留合并前的所有别名和原始模型响应。
+- 默认遇到编译错误停止发布。仅增量模式可选 --review-partial，在已有成功候选时继续评估这些候选，遵守原有留审规则。失败目标仍计费，状态 partial，退出码 1，必须先查看 result.json 和 reports/compile.json。没有候选时不能继续。
+- 核对 snapshots/before.json、after.json 和 dependencies.json。statistics/incremental-summary.md 列出增量结果，incremental-cost.csv 归因模型调用，source-changes.csv、page-changes.csv、candidate-changes.csv、draft-changes.csv、citation-changes.csv 和 dependency-expansion.csv 记录变化。diffs/pages 对比正式正文和元数据，diffs/drafts 对比建议稿，diffs/pending 对比待审记录。正文相异不自动判定为新事实。
+- 人工检查留审页、失败页和预测的机构、期间、口径及原始引用。真实事实冲突未核实前保留双方证据。没有自动切换 cur 的步骤。统计用量核对可运行 `python3 code/tools/wiki-profiler/tests/test-incremental.py "$RUN_DIR"`，需要保留原始 cur。缓存失效测试使用 `node --test code/tools/wiki-profiler/tests/cache.test.mjs`。
+
+[三份增量实验及复核发现](../../../docs/benchmarks/data2-incremental-3.md)

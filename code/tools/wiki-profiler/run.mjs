@@ -1,3 +1,5 @@
+import {realpath} from 'node:fs/promises';
+import {inspectBase, prepare, verifyIngest, finish} from './incremental.mjs';
 import {spawnSync} from 'node:child_process';
 import {appendFileSync, constants} from 'node:fs';
 import {access, statfs} from 'node:fs/promises';
@@ -14,7 +16,7 @@ import { buildProfile } from './build.mjs';
 import { save, sanitize, select, publish } from './publish.mjs';
 
 /** Load existing credentials without printing them, keeping inherited configuration authoritative. */
-async function configure(repo, envFile) {
+export async function configure(repo, envFile) {
   const require = createRequire(path.join(repo, 'package.json'));
   if (envFile) require('dotenv').config({ path: envFile, quiet: true });
   if (!process.env.LLMWIKI_PROVIDER && process.env.DEEPSEEK_API_KEY) {
@@ -61,9 +63,17 @@ async function pipeline(api, cfg) {
     return receipts;
   });
   await save(path.join(logs, 'ingest.json'), ingested);
+  if (cfg.base) await verifyIngest(root, files.length);
   const compiled = await span('phase.compile', {}, () => wiki.compile({ review: true, semanticMerge: 0.83, semanticFinance: true }));
   await save(path.join(logs, 'compile.json'), compiled);
-  if (compiled.errors?.length) throw new Error('Compile failed, see reports/compile.json');
+  if (compiled.errors?.length && !(cfg.reviewPartial && cfg.base && compiled.candidates?.length)) {
+    throw new Error('Compile failed, see reports/compile.json');
+  }
+  return reviewCompiled(api, {root, logs, sample, compiled, ingested});
+}
+
+export async function reviewCompiled(api, {root, logs, sample, compiled, ingested}) {
+  const wiki = api.createWiki({root});
   const ids = new Set(compiled.candidates ?? []);
   const planFile = path.join(root, '.llmwiki/semantic-merge-plan.json');
   const plan = ids.size ? JSON.parse(await readFile(planFile, 'utf8')) : [];
@@ -125,11 +135,11 @@ async function check(repo, input, files, bundle) {
 
 async function main() {
   const {values: v} = parseArgs({options: Object.fromEntries([
-    ...['repo','input','output','name','env-file','sample','concurrency'].map(k => [k,{type:'string'}]),
-    ...['managed','help','build-only','check-only'].map(k => [k,{type:'boolean'}])
+    ...['base-wiki','repo','input','output','name','env-file','sample','concurrency'].map(k => [k,{type:'string'}]),
+    ...['review-partial','managed','help','build-only','check-only'].map(k => [k,{type:'boolean'}])
   ])});
   if (v.help) {
-    console.log('bash run-e2e.sh --input PDF_DIR [--output RUNS_DIR] [--name baseline] [--sample 20] [--concurrency 1..50] [--env-file FILE] [--repo COMPILER] [--check-only]');
+    console.log('bash run-e2e.sh --input PDF_DIR [--base-wiki WIKI_PROJECT] [--review-partial] [--output RUNS_DIR] [--name baseline] [--sample 20] [--concurrency 1..50] [--env-file FILE] [--repo COMPILER] [--check-only]');
     return;
   }
   const repo = path.resolve(v.repo ?? path.join(here, '../../references/llm-wiki-compiler'));
@@ -150,16 +160,27 @@ async function main() {
   process.env.LLMWIKI_COMPILE_CONCURRENCY = String(positive(v.concurrency ?? process.env.LLMWIKI_COMPILE_CONCURRENCY ?? 5, 'concurrency (1..50)', 50));
   const input = path.resolve(v.input);
   const files = (await readdir(input, {withFileTypes:true})).filter(f => f.isFile() && /\.pdf$/i.test(f.name)).map(f=>f.name).sort();
+  const basePath = v['base-wiki'] && await realpath(v['base-wiki']);
+  if (basePath) {
+    let existing = path.dirname(output);
+    while (!await access(existing).then(()=>true,()=>false)) existing = path.dirname(existing);
+    const parentPath = await realpath(existing);
+    if (parentPath===basePath || parentPath.startsWith(basePath+path.sep)) throw new Error('Output inside baseline');
+  }
   await mkdir(path.dirname(output), {recursive:true});
   await access(path.dirname(output), constants.W_OK);
   const space = await statfs(path.dirname(output));
   console.log('Free GiB:', (space.bavail * space.bsize / 2**30).toFixed(1));
   await check(repo, input, files, bundle);
+  const bundleUrl = pathToFileURL(path.join(bundle,'profile-sdk.mjs'));
+  const base = basePath && await inspectBase(basePath,await import(bundleUrl));
+  if (v['review-partial'] && !base) throw new Error('Partial review requires a baseline copy');
   if (v['check-only']) return;
   await mkdir(output);
   console.log('RUN_DIR=' + output);
   const root = path.join(output, 'wiki-project'), logs = path.join(output, 'reports');
-  await mkdir(root);
+  if (base) await prepare(base,root,output);
+  else await mkdir(root);
   await mkdir(path.join(logs, 'candidates'), {recursive:true});
   const log = path.join(output,'logs');
   await mkdir(log);
@@ -175,6 +196,19 @@ async function main() {
   process.env.LLMWIKI_USAGE_EXECUTION_ID = path.basename(output);
   process.env.LLMWIKI_STAGE_TIMING_FILE = path.join(log, 'stage-timing.jsonl');
   const meta = await manifest(repo, input, files, sample);
+  if (base) {
+    const prior = await readFile(path.join(base.base,'../manifest.json'),'utf8').then(JSON.parse).catch(e=>{
+      if (e.code !== 'ENOENT') throw e;
+      return {};
+    });
+    if (meta.inputs.some(item=>prior.inputs?.some(old=>old.sha256===item.sha256))) {
+      throw new Error('Duplicate PDF in parent manifest');
+    }
+  }
+  if (base) {
+    Object.assign(meta,{freshWiki:false,baseHash:base.digest,cacheMode:'verified-canonical-evidence',reviewPartial:Boolean(v['review-partial']),basePath});
+    meta.notes[0]='Copied baseline with local caches. Only new sources extracted.';
+  }
   const status = git(repo,'status','--porcelain');
   Object.assign(meta, {commit:git(repo,'rev-parse','HEAD'), dirty:status === null ? null : Boolean(status),
     profilerCommit:git(here,'rev-parse','HEAD'), pricingVersion:JSON.parse(await readFile(pricing,'utf8')).version,
@@ -185,9 +219,10 @@ async function main() {
   installFetchTrace();
   const api = await import(pathToFileURL(path.join(bundle,'profile-sdk.mjs')));
   try {
-    const result = await span('run', {}, () => pipeline(api, {root,input,files,logs,sample}));
-    await save(path.join(output,'result.json'), {status:'completed', ...result});
-    if (result.lint.errors) process.exitCode = 1;
+    const result = await span('run', {}, () => pipeline(api, {root,input,files,logs,sample,base,reviewPartial:v['review-partial']}));
+    if (base) await finish(base,root,output);
+    await save(path.join(output,'result.json'), {status:result.compileErrors?.length?'partial':'completed', ...result});
+    if (result.lint.errors || result.compileErrors?.length) process.exitCode = 1;
     console.log('Candidates:',result.candidates,'Published:',result.published,'Held:',result.held);
   } catch (error) {
     await save(path.join(output,'result.json'), {status:'failed',errorName:error.name});
@@ -202,4 +237,4 @@ async function main() {
     }
   }
 }
-main().catch(error => { console.error(error.name, error.message); process.exitCode = 1; });
+if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch(error => { console.error(error.name, error.message); process.exitCode = 1; });
